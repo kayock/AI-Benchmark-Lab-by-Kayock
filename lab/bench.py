@@ -312,8 +312,12 @@ def run_queue(stop_worker=None):
                         if any(m is not None and m not in (task['model'],evidence['model']) for m in [record.get('reported_model')]+[t.get('reported_model') for t in record.get('turn_metrics',[])]):
                             evidence['verified']=False
                             raise ValueError('Backend returned unexpected model identity')
-                        record['model_revision_evidence']={'model_path':evidence.get('model_path'),'digest':evidence.get('readback',{}).get('digest'),'variant':evidence.get('variant'),'size':evidence.get('model_size'),'build_info':evidence.get('build_info')}
+                        record['model_revision_evidence']={'model_path':evidence.get('model_path'),'digest':evidence.get('content_identity',{}).get('digest') or evidence.get('readback',{}).get('digest'),'digest_scheme':evidence.get('content_identity',{}).get('digest_scheme'),'variant':evidence.get('variant'),'size':evidence.get('model_size'),'build_info':evidence.get('build_info')}
                         record['model_identity']=get('model',ep['id']+':'+task['model']) or {}
+                        if ep.get('managed') and evidence.get('content_identity') and evidence.get('verified'):
+                            from .managed import status as managed_status
+                            local=get('model',managed_status().get('model_id')) or {}
+                            record['model_identity']={**local,'digest':evidence['content_identity']['digest']}
                         if cancelled(): raise InterruptedError()
                         record['status']='success'; record['verification']='verified' if evidence['verified'] and urlparse(ep['url']).hostname in ('localhost','127.0.0.1','::1') and record.get('finish_reason') not in ('length','max_tokens') and all(t.get('finish_reason') not in ('length','max_tokens') and (t.get('completion_tokens') is None or t['completion_tokens'] < task['settings'].get('max_tokens',256)) for t in (record.get('turn_metrics') or [record])) else 'incomplete'
                     except InterruptedError:

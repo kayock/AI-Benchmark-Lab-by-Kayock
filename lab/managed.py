@@ -3,6 +3,7 @@
 Never attach to, signal, or adopt an existing process. No shell or arbitrary
 command-line flags. A local catalog model must still match its scanned files.
 """
+import hashlib
 import os
 import stat
 import socket
@@ -73,7 +74,7 @@ def drain_log(stream,log,limit=LOG_LIMIT):
     except OSError:
         pass
 
-def model_path(model):
+def model_paths(model):
     if not model or model.get('source')!='local-gguf' or model.get('incomplete_shards') or model.get('metadata_error') or not model.get('files'):
         raise ValueError('Complete scanned local GGUF model required')
     root=Path(model['local_directory']).resolve(strict=True)
@@ -86,7 +87,50 @@ def model_path(model):
         if stat.st_size!=item['size'] or stat.st_mtime_ns!=item['mtime_ns']:
             raise ValueError('Model changed; rescan before launching')
         paths.append(p.resolve())
-    return paths[0]
+    return paths
+
+def model_path(model):
+    return model_paths(model)[0]
+
+def file_stamp(info):
+    return (info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns,info.st_ctime_ns)
+
+def content_identity(model,cancel=lambda:False):
+    """Hash all scanned shards before launch; check descriptor and path identity."""
+    paths=model_paths(model)
+    parts=[]
+    for path in paths:
+        if cancel(): raise InterruptedError('Model identity hashing cancelled')
+        h=hashlib.sha256()
+        before=file_stamp(path.stat())
+        with path.open('rb') as stream:
+            if file_stamp(os.fstat(stream.fileno()))!=before: raise ValueError('Model changed during identity check')
+            while True:
+                if cancel(): raise InterruptedError('Model identity hashing cancelled')
+                chunk=stream.read(1024*1024)
+                if not chunk: break
+                h.update(chunk)
+            if file_stamp(os.fstat(stream.fileno()))!=before: raise ValueError('Model changed during identity check')
+        if file_stamp(path.stat())!=before: raise ValueError('Model changed during identity check')
+        parts.append({'path':str(path),'stamp':list(before),'sha256':h.hexdigest()})
+    combined=parts[0]['sha256'] if len(parts)==1 else hashlib.sha256(b'gguf-shards-v1\0'+b''.join(bytes.fromhex(part['sha256']) for part in parts)).hexdigest()
+    result={'digest':combined,'scheme':'sha256' if len(parts)==1 else 'gguf-shards-v1','files':parts}
+    verify_content_identity(result)
+    return result
+
+def verify_content_identity(identity):
+    if not identity or not identity.get('files'): raise ValueError('Managed model content identity unavailable')
+    for part in identity['files']:
+        path=Path(part['path'])
+        if path.is_symlink() or list(file_stamp(path.stat()))!=part['stamp']: raise ValueError('Managed model files changed; restart after rescan')
+    return identity['digest']
+
+def identity_for(ep,model):
+    with LOCK:
+        require_owned(ep)
+        if STATE.get('exact_model_id')!=model: raise ValueError('Managed model identity mismatch')
+        identity=STATE.get('content_identity')
+        return {'digest':verify_content_identity(identity),'digest_scheme':identity['scheme']}
 
 def arguments(executable,path,port,context,gpu_layers):
     if type(context) is not int or not 1<=context<=2000000 or type(gpu_layers) is not int or not 0<=gpu_layers<=10000:
@@ -151,6 +195,8 @@ def start(model,context,gpu_layers,port,cancel=lambda:False):
         if not executable: raise ValueError('llama-server executable not found on PATH')
         path=model_path(model)
         args=arguments(executable,path,port,context,gpu_layers)
+        identity=content_identity(model,cancel)
+        if cancel(): raise InterruptedError('Managed startup cancelled')
         if core.get('endpoint',ENDPOINT) and not core.get('endpoint',ENDPOINT).get('managed'):
             raise ValueError('Reserved endpoint ID already in use')
         with socket.socket() as s:
@@ -173,7 +219,7 @@ def start(model,context,gpu_layers,port,cancel=lambda:False):
             CHILD.stdout.close(); log.close()
             CHILD=None; LOG_THREAD=None
             raise
-        STATE.clear(); STATE.update(status='starting',port=port,context=context,gpu_layers=gpu_layers,model_id=model['id'],pid=CHILD.pid,generation=uuid.uuid4().hex)
+        STATE.clear(); STATE.update(status='starting',port=port,context=context,gpu_layers=gpu_layers,model_id=model['id'],pid=CHILD.pid,generation=uuid.uuid4().hex,content_identity=identity)
         ep={'id':ENDPOINT,'type':'openai','backend':'llamacpp','url':f'http://127.0.0.1:{port}/v1','managed':True,'generation':STATE['generation']}
         try:
             STATE['create_time']=core.psutil.Process(CHILD.pid).create_time()
@@ -205,6 +251,7 @@ def start(model,context,gpu_layers,port,cancel=lambda:False):
                                     # Prove that the listening socket belongs to our child.
                                     if not owns_listener(port):
                                         raise ValueError('Cannot establish ownership of managed listening socket')
+                                    verify_content_identity(identity)
                                     core.put('endpoint',ENDPOINT,ep)
                                     STATE.update(status='ready',exact_model_id=ids[0],startup_s=time.monotonic()-started)
                                     core.put(RECORD,'active',dict(STATE))

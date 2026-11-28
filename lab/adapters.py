@@ -76,6 +76,9 @@ def prepare(ep,model,settings):
         props_path='/props?model='+quote(model,safe='') if status else '/props'; props=fetch(base,props_path); defaults=props.get('default_generation_settings',{}); effective={'context':defaults.get('n_ctx',props.get('n_ctx'))}
         if set(requested)-{'context'} or any(effective.get(k)!=v for k,v in requested.items()): raise ValueError('llama.cpp runtime controls require externally configured server and matching /props readback')
         evidence.update(verified=effective['context'] is not None,applied=effective,props=props,model_path=props.get('model_path'),build_info=props.get('build_info'),props_path=props_path)
+        if ep.get('managed'):
+            from .managed import identity_for
+            evidence['content_identity']=identity_for(ep,model)
     elif backend=='ollama':
         # Options are sent in requests but only context can be checked via /api/ps on current supported versions.
         if set(requested)-{'context','num_gpu','num_thread','num_batch'}: raise ValueError('Unsupported Ollama controls')
@@ -110,7 +113,11 @@ def after(ep,model,settings,evidence):
     if kind(ep)=='llamacpp':
         try:
             props=fetch(root(ep),evidence.get('props_path','/props')); cfg=props.get('default_generation_settings',{}); evidence['verified']=bool(evidence['verified'] and cfg.get('n_ctx',props.get('n_ctx'))==evidence['applied'].get('context') and props.get('model_path')==evidence.get('model_path') and props.get('build_info')==evidence.get('build_info'))
-        except (requests.RequestException,ValueError): evidence['verified']=False
+            if ep.get('managed'):
+                from .managed import identity_for
+                current=identity_for(ep,model)
+                evidence['verified']=bool(evidence['verified'] and current==evidence.get('content_identity'))
+        except (requests.RequestException,ValueError,OSError): evidence['verified']=False
     return evidence
 
 def telemetry(d,stats):
