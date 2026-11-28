@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.2
+
+- Aggregate tool-interaction telemetry across inference turns; preserve per-turn evidence and validate token limits per turn.
+- Reject mixed measurement revisions in comparison cohorts; report unique-case accuracy, repeatability and speed dispersion.
+- Add regression tests for these changes. Live backend validation remains outstanding.
+
 ## 0.2.1
 
 - Type-sensitive JSON scoring, duplicate-key and nonfinite rejection.
