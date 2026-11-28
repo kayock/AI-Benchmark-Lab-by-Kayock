@@ -54,6 +54,92 @@ def build_suite():
         ('json','hard','Return a JSON object with keys odd and even containing the numbers 1 through 5 partitioned by parity in ascending arrays. No prose.','{"odd":[1,3,5],"even":[2,4]}'),
         ('json','medium','Return a JSON object with key result containing the boolean truth value of 9 < 4. No prose.','{"result":false}'),
     ]
+    curated += [
+        [
+            "coding",
+            "hard",
+            "Python 3: def f(x, seen=[]):\n    seen.append(x)\n    return list(seen)\nWhat is [f(2), f(5), f(2)]? Return JSON only.",
+            "[[2],[2,5],[2,5,2]]"
+        ],
+        [
+            "coding",
+            "hard",
+            "Python 3: funcs = [lambda: i for i in range(4)]. What is [f() for f in funcs]? Return JSON only.",
+            "[3,3,3,3]"
+        ],
+        [
+            "coding",
+            "medium",
+            "Python 3: a=[[0]*2]*3; a[0][1]=7. Return a as JSON.",
+            "[[0,7],[0,7],[0,7]]"
+        ],
+        [
+            "coding",
+            "hard",
+            "A FIFO cache holds 3 keys. Hits do not change order. Access sequence A,B,C,A,D,B,E. Return the final keys from oldest to newest as a JSON array.",
+            "[\"C\",\"D\",\"E\"]"
+        ],
+        [
+            "coding",
+            "hard",
+            "An LRU cache holds 3 keys. Access sequence A,B,C,A,D,B,E. Return final keys from least to most recently used as JSON.",
+            "[\"D\",\"B\",\"E\"]"
+        ],
+        [
+            "debugging",
+            "hard",
+            "Python 3: def f(xs):\n    for x in xs:\n        if x%2==0: xs.remove(x)\n    return xs\nWhat does f([2,4,6,7,8]) return? JSON only.",
+            "[4,7]"
+        ],
+        [
+            "debugging",
+            "medium",
+            "Choose the one expression that creates independent inner lists in Python: A) [[0]*3]*2 B) [[0]*3 for _ in range(2)] C) [ [0]*3 ]*2. Return the letter only.",
+            "B"
+        ],
+        [
+            "debugging",
+            "hard",
+            "A SQL LEFT JOIN from users to orders is intended to preserve users without paid orders. Which placement preserves them? A) WHERE orders.status='paid' B) ON users.id=orders.user_id AND orders.status='paid'. Return letter only.",
+            "B"
+        ],
+        [
+            "debugging",
+            "hard",
+            "A worker increments shared integer n using separate read, add, write operations. Two workers both read 10 before either writes. Both write their computed value. What is final n? Integer only.",
+            "11"
+        ],
+        [
+            "coding",
+            "hard",
+            "Directed graph edges A->B (2), A->C (7), B->C (1), B->D (6), C->D (2). Return shortest distance A to D as integer only.",
+            "5"
+        ],
+        [
+            "coding",
+            "hard",
+            "Given intervals [1,3],[2,5],[7,9],[9,12],[14,15], merge overlaps including touching endpoints. Return sorted merged intervals as JSON.",
+            "[[1,5],[7,12],[14,15]]"
+        ],
+        [
+            "coding",
+            "medium",
+            "Stable sort records [[\"a\",2],[\"b\",1],[\"c\",2],[\"d\",1]] by numeric value ascending. Return only ordered labels as JSON.",
+            "[\"b\",\"d\",\"a\",\"c\"]"
+        ],
+        [
+            "logic",
+            "hard",
+            "Three jobs use one machine. A takes 4, B takes 3, C takes 2. B must finish before A starts. C must finish before time 3. Starting at time zero, give the only feasible order as JSON labels.",
+            "[\"C\",\"B\",\"A\"]"
+        ],
+        [
+            "debugging",
+            "hard",
+            "Which operation preserves atomicity of a database debit and credit on failure? A) Commit debit first B) Commit both in one transaction C) Run both independently and log errors. Return letter only.",
+            "B"
+        ]
+    ]
     for cat,level,prompt,answer in curated: add(cat,level,prompt,answer)
     return cases
 SUITE=build_suite()
