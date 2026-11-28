@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.2 — second audit remediation
+
+- Protect managed loopback transport and streaming event size, timing and terminal handling; preserve ordinary legacy Ollama compatibility.
+- Verify LM Studio instance and model-key ownership before cleanup; serialize experiment endpoint selection with backend reservation.
+- Require complete trial coverage and cache evidence for qualified comparisons; isolate optimization cohorts and report successful agent/tool latency.
+- Use stable model IDs in dashboard actions, reject stale responses, serialize polling and export full history.
+- Persist managed child PID and creation time; detect abandoned or unverifiable processes without adopting or terminating them.
+- Bound managed logs to 16 MiB; validate file descriptors before truncation; hash all managed GGUF shards and recheck file identity.
+- Isolate incomplete hardware samples and preserve conservative ranking evidence. External backends lacking trustworthy identity or cache evidence remain observational or unqualified.
+- Pre-release baseline 1f1394c passed the complete workflow (46194107216). The release commit must independently pass all tests, installers, browser and package checks before publication. Live backend and physical hardware qualification remain outstanding.
+
 ## 0.8.1 — audit-hardened engineering preview
 
 - Reject backend redirects; bypass environment proxies for managed loopback; verify listener ownership repeatedly and protect managed logs from linked destinations.

@@ -74,7 +74,7 @@ jobs:
     permissions:
       contents: write
     concurrency:
-      group: publish-v0-8-1
+      group: publish-v0-8-2
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
@@ -91,14 +91,14 @@ jobs:
         run: |
           set -euo pipefail
           version=$(cat VERSION)
-          if [ "$version" != "0.8.1" ]; then
+          if [ "$version" != "0.8.2" ]; then
             echo "No publication authorized for this version."
             exit 0
           fi
           tag="v$version"
           archive="AI-Benchmark-Lab-$version.zip"
           (cd dist && sha256sum -c "$archive.sha256")
-          python -c 'import json,sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); m=json.loads(z.read("AI-Benchmark-Lab-0.8.1/SOURCE-MANIFEST.json")); assert m["commit"]==sys.argv[2] and m["version"]=="0.8.1"' "dist/$archive" "$SOURCE_SHA"
+          python -c 'import json,sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); m=json.loads(z.read("AI-Benchmark-Lab-0.8.2/SOURCE-MANIFEST.json")); assert m["commit"]==sys.argv[2] and m["version"]=="0.8.2"' "dist/$archive" "$SOURCE_SHA"
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release already exists; leaving its assets and tag unchanged."
             exit 0
@@ -110,4 +110,4 @@ jobs:
             status=$?
             if [ "$status" != "2" ]; then exit "$status"; fi
           fi
-          gh release create "$tag" "dist/$archive" "dist/$archive.sha256" --target "$SOURCE_SHA" --prerelease --title "AI Benchmark Lab 0.8.1 — Engineering Preview" --notes "Audit-hardened engineering preview. All required CI jobs passed for this commit. Source manifest and SHA-256 included. Real backend and physical hardware qualification and exact historical test parity remain outstanding. See COMPLETION.md."
+          gh release create "$tag" "dist/$archive" "dist/$archive.sha256" --target "$SOURCE_SHA" --prerelease --title "AI Benchmark Lab 0.8.2 — Engineering Preview" --notes "Audit-hardened engineering preview. All required CI jobs passed for this commit. Source manifest and SHA-256 included. Real backend and physical hardware qualification and exact historical test parity remain outstanding. See COMPLETION.md."

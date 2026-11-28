@@ -1,4 +1,4 @@
-# AI Benchmark Lab 0.8.1
+# AI Benchmark Lab 0.8.2
 
 Local-first, MIT-licensed engineering preview for evaluating installed language models. The GitHub main branch is the authoritative development source; this is an in-place evolution of the original application. The SQLite storage format, default location, local web interface, original routes, six original tests and installation/startup scripts are retained. No model, benchmark result, private configuration or credential is distributed in this archive.
 
@@ -23,7 +23,7 @@ install.bat
 start.bat
 ```
 
-Open **http://127.0.0.1:8765/**. Stop with Ctrl+C in the server terminal or run stop.sh / stop.bat with the same LAB_DATA. The data directory has an exclusive OS file lock; use one application process per directory. Do not bind the unauthenticated interface to the LAN. Start an independent runtime or explicitly launch a lab-owned llama.cpp child from a scanned local GGUF. The lab does not install runtimes, change drivers, create credentials or download models automatically. Managed startup requires llama-server on PATH and verified model, context and listening socket ownership.
+Open **http://127.0.0.1:8765/**. Stop with Ctrl+C in the server terminal or run stop.sh / stop.bat with the same LAB_DATA. The data directory has an exclusive OS file lock; use one application process per directory. Do not bind the unauthenticated interface to the LAN. Start an independent runtime or explicitly launch a lab-owned llama.cpp child from a scanned local GGUF. The lab does not install runtimes, change drivers, create credentials or download models automatically. Managed startup requires llama-server on PATH and verified model, context and listening socket ownership. Before launch, all selected GGUF weights are hashed (one SHA-256 for a single file; a domain-separated ordered SHA-256 shard digest for split files). This adds disk I/O before server startup. File identity is rechecked during runtime qualification; external model paths are not trusted as content evidence. The persisted child identity detects abandoned servers without adopting or killing them. If ownership cannot be resolved, managed launch is blocked; explicitly resolve the previous process outside the lab. The runtime log retains its first 16 MiB and drains subsequent output.
 
 ## Workflow
 

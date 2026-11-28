@@ -1,4 +1,4 @@
-# AI Benchmark Lab 0.8.1 — qualification report
+# AI Benchmark Lab 0.8.2 — qualification report
 
 **Engineering preview; not fully hardware-qualified.** GitHub main is authoritative. The version number distinguishes this integrated development release from historical archive 0.7.0. Historical feature adaptations are not a byte-for-byte merge.
 
@@ -34,3 +34,11 @@ The package job creates the ZIP from committed blobs, verifies archive CRC and p
 ## 0.8.1 audit remediation
 
 The first two hardening commits passed all eleven workflow jobs: 2db926e (run 46189259217) and 0c3c4e9 (run 46189317520). The ranking hardening and final release commit have separate CI runs. The release job is gated on all test/install/package jobs. Observational results are not qualified rankings. Remaining limitations include uncontrolled external runtime clients and filesystem races, incomplete remote metadata validation, incomplete historical record coverage, and real runtime/hardware testing. No claim of exhaustive security or production qualification is made.
+
+## 0.8.2 second audit qualification
+
+Pre-release baseline 1f1394c219c85472f68797107e453e5b480e9a8d, workflow https://github.com/kayock/AI-Benchmark-Lab-by-Kayock/actions/runs/46194107216 : all 11 jobs successful. The release commit has a separate mandatory workflow. Automated fixtures do not establish live runtime behavior.
+
+Repairs cover managed endpoint isolation, bounded streaming and terminal events, LM Studio ownership and queue cleanup, legacy Ollama compatibility, multi-turn cache evidence, complete trial coverage, optimization cohorts, stable dashboard selection and asynchronous refreshes, persistent process identity, bounded logs, GGUF content hashes and incomplete hardware sample isolation.
+
+Known limitations: managed abandoned-process detection does not automatically terminate prior processes and cannot eliminate the brief crash window between process launch and persistence. File stamps do not prove immutability against a hostile local writer. Hashing warms the filesystem cache and is outside server startup timing. Remote or externally managed models lacking trustworthy content identity are not qualified rankings; some observations may only appear in history. Cancellation during blocked network reads remains subject to existing timeouts; browser pull cancellation does not guarantee backend termination. Real runtime interoperability, live catalog/download compatibility, exact historical archive parity, and independent hardware and security qualification remain open. No context limits, configured inference timeouts, credentials or user installations are changed.
