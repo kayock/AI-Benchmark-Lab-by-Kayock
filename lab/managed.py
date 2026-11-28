@@ -15,6 +15,27 @@ LOCK=threading.RLock()
 CHILD=None
 STATE={}
 ENDPOINT='lab-managed-llamacpp'
+RECORD='managed-process'
+
+def abandoned_record():
+    """Check only our persisted identity. Never signal or adopt a prior child."""
+    record=core.get(RECORD,'active')
+    if not isinstance(record,dict) or record.get('status') not in ('starting','ready','abandoned','unknown'): return None
+    if CHILD is not None and CHILD.poll() is None: return None
+    try:
+        pid=record['pid']; created=record['create_time']
+        if type(pid) is not int or pid<=0 or type(created) not in (int,float): raise ValueError('Invalid process identity')
+        proc=core.psutil.Process(pid)
+        if proc.create_time()!=created or not proc.is_running() or proc.status()==core.psutil.STATUS_ZOMBIE:
+            core.put(RECORD,'active',{**record,'status':'exited'})
+            return None
+    except core.psutil.NoSuchProcess:
+        core.put(RECORD,'active',{**record,'status':'exited'})
+        return None
+    except (core.psutil.Error,OSError,KeyError,ValueError,TypeError):
+        return {**record,'status':'unknown','note':'Cannot verify previous child identity; refusing to launch another managed process.'}
+    return {**record,'status':'abandoned','note':'Prior child remains alive. No automatic adoption or termination; use its original owner or stop it explicitly outside the lab.'}
+
 
 def model_path(model):
     if not model or model.get('source')!='local-gguf' or model.get('incomplete_shards') or model.get('metadata_error') or not model.get('files'):
@@ -44,6 +65,9 @@ def status():
         result['running']=CHILD is not None and CHILD.poll() is None
         if CHILD is not None and CHILD.poll() is not None:
             result['exit_code']=CHILD.returncode
+        if not result['running']:
+            prior=abandoned_record()
+            if prior: result['prior_process']=prior; result['status']=prior['status']
         return result
 
 def stop():
@@ -56,6 +80,10 @@ def stop():
                 except subprocess.TimeoutExpired:
                     CHILD.kill(); CHILD.wait(timeout=10)
             CHILD=None
+            if STATE.get('generation'):
+                record=core.get(RECORD,'active')
+                if record and record.get('generation')==STATE['generation']:
+                    core.put(RECORD,'active',{**record,'status':'stopped'})
         STATE['status']='stopped'
         return status()
 
@@ -78,6 +106,8 @@ def start(model,context,gpu_layers,port,cancel=lambda:False):
     with LOCK:
         if cancel(): raise InterruptedError('Managed startup cancelled')
         if CHILD is not None and CHILD.poll() is None: raise ValueError('Managed server already running')
+        prior=abandoned_record()
+        if prior: raise ValueError(prior['note'])
         executable=core.shutil.which('llama-server')
         if not executable: raise ValueError('llama-server executable not found on PATH')
         path=model_path(model)
@@ -95,6 +125,8 @@ def start(model,context,gpu_layers,port,cancel=lambda:False):
         STATE.clear(); STATE.update(status='starting',port=port,context=context,gpu_layers=gpu_layers,model_id=model['id'],pid=CHILD.pid,generation=uuid.uuid4().hex)
         ep={'id':ENDPOINT,'type':'openai','backend':'llamacpp','url':f'http://127.0.0.1:{port}/v1','managed':True,'generation':STATE['generation']}
         try:
+            STATE['create_time']=core.psutil.Process(CHILD.pid).create_time()
+            core.put(RECORD,'active',dict(STATE))
             deadline=started+180
             while time.monotonic()<deadline:
                 if cancel(): raise InterruptedError('Managed startup cancelled')
@@ -124,6 +156,7 @@ def start(model,context,gpu_layers,port,cancel=lambda:False):
                                         raise ValueError('Cannot establish ownership of managed listening socket')
                                     core.put('endpoint',ENDPOINT,ep)
                                     STATE.update(status='ready',exact_model_id=ids[0],startup_s=time.monotonic()-started)
+                                    core.put(RECORD,'active',dict(STATE))
                                     return status()
                 except core.requests.RequestException: pass
                 time.sleep(.25)
