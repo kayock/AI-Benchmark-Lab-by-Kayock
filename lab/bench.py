@@ -132,6 +132,10 @@ def aggregate_tool_turns(turns, wall_s):
             'telemetry_scope':'complete tool interaction; rates aggregate backend-reported token durations',
             'turn_metrics':[{k:t.get(k) for k in ('total_s','ttft_s','completion_tokens','prompt_tokens','generation_tps','prompt_tps','finish_reason','reported_model','backend_stats','usage')} for t in turns]}
 
+def tool_turn_complete(turn, settings):
+    tokens=turn.get('completion_tokens')
+    return turn.get('finish_reason') not in ('length','max_tokens') and (tokens is None or (type(tokens) in (int,float) and 0<=tokens<settings.get('max_tokens',256)))
+
 def chained_tool_test(ep,model,case,settings,cancel):
     """Execute a two-step dependency using only bounded integer addition."""
     match=re.fullmatch(r'Use the add tool to add (\d+) and (\d+), then use the add tool again to add its result and (\d+)\. Return only the final integer after both tool results\.',case[1])
@@ -148,6 +152,7 @@ def chained_tool_test(ep,model,case,settings,cancel):
         if cancel(): raise InterruptedError('Cancelled')
         turn=infer(ep,model,case[1],{**settings,'_tool_schema':TOOL_SCHEMA,'_tool_messages':messages},cancel)
         turns.append(turn); calls=turn.get('tool_calls',[])
+        if not tool_turn_complete(turn,settings): return finish(False,'Truncated tool request rejected')
         if len(calls)!=1: return finish(False,'Exactly one tool call required per step')
         call=calls[0]
         try:
@@ -162,7 +167,7 @@ def chained_tool_test(ep,model,case,settings,cancel):
                          {'role':'tool','content':result,**({'tool_name':'add'} if oll else {'tool_call_id':call['id']})}])
     if cancel(): raise InterruptedError('Cancelled')
     turns.append(infer(ep,model,case[1],{**settings,'_tool_messages':messages},cancel))
-    ok=not turns[-1].get('tool_calls') and turns[-1]['response'].strip()==case[2] and evidence[-1]['result']==case[2]
+    ok=tool_turn_complete(turns[-1],settings) and not turns[-1].get('tool_calls') and turns[-1]['response'].strip()==case[2] and evidence[-1]['result']==case[2]
     return finish(ok,'Two dependent allowlisted calls and final answer verified')
 
 def selection_tool_test(ep,model,case,settings,cancel):
@@ -182,6 +187,7 @@ def selection_tool_test(ep,model,case,settings,cancel):
         if cancel(): raise InterruptedError('Cancelled')
         t=infer(ep,model,case[1],{**settings,'_tool_schema':schema,'_tool_messages':messages},cancel); turns.append(t)
         calls=t.get('tool_calls',[])
+        if not tool_turn_complete(t,settings): return finish(False,'Truncated tool request rejected')
         if len(calls)!=1: return finish(False,'One tool call required')
         call=calls[0]
         try: args=strict_json(call['arguments'])
@@ -195,20 +201,21 @@ def selection_tool_test(ep,model,case,settings,cancel):
         messages.extend([{'role':'assistant','content':t['response'],'tool_calls':[tc]},{'role':'tool','content':result,**({'tool_name':operation} if oll else {'tool_call_id':call['id']})}])
     if cancel(): raise InterruptedError('Cancelled')
     turns.append(infer(ep,model,case[1],{**settings,'_tool_messages':messages},cancel))
-    return finish(not turns[-1].get('tool_calls') and turns[-1]['response'].strip()==case[2] and steps[-1]['result']==case[2],'Tool selection, arguments, recovery and final answer checked')
+    return finish(tool_turn_complete(turns[-1],settings) and not turns[-1].get('tool_calls') and turns[-1]['response'].strip()==case[2] and steps[-1]['result']==case[2],'Tool selection, arguments, recovery and final answer checked')
 
 def tool_test(ep,model,case,settings,cancel):
     if case[1].startswith('Select the correct tool to '): return selection_tool_test(ep,model,case,settings,cancel)
     if case[1].startswith('Use the add tool to add '): return chained_tool_test(ep,model,case,settings,cancel)
     interaction_start=time.perf_counter()
     first=infer(ep,model,case[1],{**settings,'_tool_schema':TOOL_SCHEMA},cancel); calls=first['tool_calls']
+    if not tool_turn_complete(first,settings): return {**first,'tool_evidence':{'executed':False},'score':0,'scoring':'Truncated tool request rejected'}
     if len(calls)!=1: return {**first,'tool_evidence':{'executed':False},'score':0,'scoring':'Exactly one tool call required'}
     call=calls[0]
     try: result=execute_tool(call)
     except (ValueError,TypeError,KeyError) as exc: return {**first,'tool_evidence':{'executed':False,'call':call,'rejection':str(exc)},'score':0,'scoring':'Unsafe or invalid tool request rejected'}
     operands=re.search(r'sum of (\d+) and (\d+)',case[1]); actual=json.loads(call['arguments']); correct_args=operands is not None and sorted(actual.values())==sorted(map(int,operands.groups())); oll=ep['type']=='ollama'; args=json.loads(call['arguments']) if oll else call['arguments']; tc={'function':{'name':call['name'],'arguments':args}} if oll else {'id':call['id'],'type':'function','function':{'name':call['name'],'arguments':args}}
     messages=[{'role':'user','content':case[1]},{'role':'assistant','content':first['response'],'tool_calls':[tc]},{'role':'tool','content':result,**({'tool_name':'add'} if oll else {'tool_call_id':call['id']})}]
-    second=infer(ep,model,case[1],{**settings,'_tool_messages':messages},cancel); ok=correct_args and result==case[2] and second['response'].strip()==case[2]; return {**second,**aggregate_tool_turns([first,second],time.perf_counter()-interaction_start),'tool_evidence':{'executed':True,'call':call,'result':result,'first_response':first,'messages':messages},'score':int(ok),'scoring':'Allowlisted tool executed and final answer checked; telemetry covers both inference turns and tool execution wall time'}
+    second=infer(ep,model,case[1],{**settings,'_tool_messages':messages},cancel); ok=correct_args and result==case[2] and not second.get('tool_calls') and tool_turn_complete(second,settings) and second['response'].strip()==case[2]; return {**second,**aggregate_tool_turns([first,second],time.perf_counter()-interaction_start),'tool_evidence':{'executed':True,'call':call,'result':result,'first_response':first,'messages':messages},'score':int(ok),'scoring':'Allowlisted tool executed and final answer checked; telemetry covers both inference turns and tool execution wall time'}
 def recover_jobs():
     with LOCK:
         for j in rows('job'):

@@ -27,3 +27,11 @@ def test_hybrid_gpu_kv_reserved_on_single_device():
     assert hybrid_layer_plan(100,30,10,[20,20],100,0,'gpu') is None
     result=hybrid_layer_plan(100,30,10,[55,25],85,5,'gpu')
     assert result=={'gpu':[50,0],'cpu_bytes':85,'cpu_layers':8}
+
+from lab.bench import tool_turn_complete
+
+def test_truncated_tool_turn():
+    assert not tool_turn_complete({'finish_reason':'length'}, {})
+    assert not tool_turn_complete({'completion_tokens':256}, {})
+    assert tool_turn_complete({'completion_tokens':255}, {})
+    assert tool_turn_complete({}, {})
