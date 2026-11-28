@@ -71,7 +71,10 @@ def test_suite_size_and_keys():
     assert all(bench.score(c[:3],c[2])[0]==1 for c in SUITE)
     for cat,prompt,expected,difficulty in SUITE:
         if cat=='tool_execution':
-            a,b=map(int,re.search(r'sum of (\d+) and (\d+)',prompt).groups()); assert int(expected)==a+b
+            if prompt.startswith('Use the add tool to add '):
+                a,b,c=map(int,re.findall(r'\d+',prompt)); assert int(expected)==a+b+c
+            else:
+                a,b=map(int,re.search(r'sum of (\d+) and (\d+)',prompt).groups()); assert int(expected)==a+b
         if cat=='math' and difficulty=='easy' and '×' in prompt:
             a,b=map(int,re.search(r'(\d+) × (\d+)',prompt).groups()); assert int(expected)==a*b
     assert bench.score(('instruction','p','[4,1]'),'[4, 1]')[0]==1
@@ -291,3 +294,21 @@ def test_mixed_measurement_revisions_excluded():
     result=leaderboard_data([j],[{**r,'id':'j:0','version':'0.2.2'},{**r,'id':'j:1','version':'0.2.2','score':0}])[0]
     assert result['unique_scored_cases']==1 and result['repeated_cases']==1
     assert result['case_macro_accuracy']==0.5 and result['mean_repeat_score_range']==1
+
+
+def test_dependent_tool_execution():
+    case=next(c for c in CASES_V2 if c[1].startswith('Use the add tool to add '))
+    a,b,c=map(int,re.findall(r'\d+',case[1]))
+    def turn(x,y,i):
+        return {'response':'','tool_calls':[{'id':str(i),'name':'add','arguments':json.dumps({'a':x,'b':y})}]}
+    final={'response':str(a+b+c),'tool_calls':[]}
+    with patch('lab.bench.infer',side_effect=[turn(a,b,1),turn(a+b,c,2),final]) as f:
+        result=bench.tool_test({'type':'openai'},'fixture',case,{},lambda:False)
+        assert result['score']==1 and result['interaction_turns']==3
+        assert len(result['tool_evidence']['steps'])==2
+        assert f.call_args.args[3]['_tool_messages'][-1]['content']==str(a+b+c)
+    with patch('lab.bench.infer',side_effect=[turn(a,b,1),turn(a,b,2)]) as f:
+        assert bench.tool_test({'type':'openai'},'fixture',case,{},lambda:False)['score']==0
+        assert f.call_count==2
+    with patch('lab.bench.infer',return_value=final):
+        assert bench.tool_test({'type':'openai'},'fixture',case,{},lambda:False)['score']==0
