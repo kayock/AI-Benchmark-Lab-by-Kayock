@@ -70,7 +70,7 @@ def require_owned(ep):
         if ep.get('id')!=ENDPOINT or not ep.get('managed') or not status()['running'] or STATE.get('status')!='ready' or ep.get('generation')!=STATE.get('generation'):
             raise ValueError('Managed endpoint no longer belongs to a live lab-owned server')
         port=STATE.get('port')
-        if ep.get('url')!=f'http://127.0.0.1:{port}/v1' or not owns_listener(port):
+        if ep.get('url') not in (f'http://127.0.0.1:{port}/v1',f'http://127.0.0.1:{port}') or not owns_listener(port):
             raise ValueError('Managed listening socket ownership lost')
 
 def start(model,context,gpu_layers,port,cancel=lambda:False):

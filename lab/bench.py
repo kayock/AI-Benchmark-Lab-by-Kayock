@@ -62,10 +62,10 @@ def infer(ep,model,prompt,settings,cancel):
     if settings.get('_tool_messages'): payload['messages']=settings['_tool_messages']
     if settings.get('_tool_schema'): payload['tools']=settings['_tool_schema']
     tool_calls={}; terminal=False; reported_model=None
-    from .network import backend_request
+    from .network import backend_request, bounded_lines
     with backend_request(ep,'POST',endpoint_url(ep['url'],'/api/chat' if oll else '/chat/completions'),headers=headers(ep),json=payload,stream=True,timeout=(10,settings.get('timeout',180))) as r:
         r.raise_for_status()
-        for raw in r.iter_lines(chunk_size=1):
+        for raw in bounded_lines(r,cancel,start+settings.get('timeout',180)):
             if cancel(): raise InterruptedError('Cancelled')
             if time.perf_counter()-start>settings.get('timeout',180): raise TimeoutError('Inference deadline exceeded')
             if not raw: continue

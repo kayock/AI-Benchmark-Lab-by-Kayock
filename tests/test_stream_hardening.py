@@ -24,3 +24,21 @@ def test_finish_without_terminal_rejected():
     events=[b'data: {"choices":[{"delta":{"content":"4"},"finish_reason":"stop"}]}']
     with patch('lab.network.requests.post',return_value=Reply(events)):
         with pytest.raises(RuntimeError,match='Incomplete'): bench.infer(EP,'correct','test',{},lambda:False)
+
+def test_bounded_stream_rejects_before_reading_tail():
+    from lab.network import bounded_lines
+    class Chunks:
+        def iter_content(self,chunk_size):
+            yield b'a'*8
+            yield b'b'*8
+            raise AssertionError('Should reject before reading another chunk')
+    with pytest.raises(ValueError,match='too large'):
+        list(bounded_lines(Chunks(),max_line=12))
+
+def test_bounded_stream_split_lines():
+    from lab.network import bounded_lines
+    class Chunks:
+        def iter_content(self,chunk_size):
+            yield b'one\r'
+            yield b'\ntwo\n\nlast'
+    assert list(bounded_lines(Chunks()))==[b'one',b'two',b'',b'last']

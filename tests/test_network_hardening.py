@@ -21,3 +21,12 @@ def test_managed_socket_loss(monkeypatch):
     monkeypatch.setattr(managed,'owns_listener',lambda port:False)
     with pytest.raises(ValueError,match='socket ownership'):
         managed.require_owned({'id':managed.ENDPOINT,'managed':True,'generation':'x','url':'http://127.0.0.1:18081/v1'})
+
+def test_managed_root_url_and_port(monkeypatch):
+    monkeypatch.setattr(managed,'status',lambda:{'running':True})
+    monkeypatch.setattr(managed,'STATE',{'status':'ready','generation':'x','port':18081})
+    monkeypatch.setattr(managed,'owns_listener',lambda port:True)
+    ep={'id':managed.ENDPOINT,'managed':True,'generation':'x','url':'http://127.0.0.1:18081'}
+    managed.require_owned(ep)
+    with pytest.raises(ValueError,match='owned loopback port'):
+        with backend_request(ep,'GET','http://127.0.0.1:18082/props'): pass
