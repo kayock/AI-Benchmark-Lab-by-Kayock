@@ -114,7 +114,9 @@ def infer(ep,model,prompt,settings,cancel):
 
 def sample(stop, samples):
     while not stop.is_set():
-        try: samples.append(hardware())
+        try:
+            snapshot=hardware()
+            if not stop.is_set(): samples.append(snapshot)
         except Exception: pass
         stop.wait(1)
 def summarize(samples):
@@ -250,6 +252,13 @@ def transition(jid,action):
         if action not in allowed or j['status'] not in allowed[action]: raise ValueError('Invalid transition')
         j['status']={'pause':'paused','resume':'queued','cancel':'cancelled'}[action]; j['epoch']=j.get('epoch',0)+1; put('job',jid,j); WAKE.set(); return j
 
+def release_owned_instances(registry):
+    """Recheck exact model key before releasing each worker-owned instance."""
+    for key,(endpoint,model_key,owned) in list(registry.items()):
+        for instance in list(owned):
+            unload_owned_lm_instance(endpoint,instance,owned,model_key)
+        del registry[key]
+
 def run_queue(stop_worker=None):
     stop_worker=stop_worker or threading.Event()
     while not stop_worker.is_set():
@@ -265,10 +274,7 @@ def run_queue(stop_worker=None):
             owned_instances={}
             active_config=None
             def release_owned():
-                for key,(endpoint,owned) in list(owned_instances.items()):
-                    for instance in list(owned):
-                        unload_owned_lm_instance(endpoint,instance,owned)
-                    del owned_instances[key]
+                release_owned_instances(owned_instances)
             try:
                 for i,task in enumerate(job['tasks']):
                     if cancelled(): break
@@ -294,9 +300,11 @@ def run_queue(stop_worker=None):
                         runtime_settings={**task['settings'],**({'require_verified':True} if job.get('optimization') else {})}
                         evidence=prepare(ep,task['model'],runtime_settings); record['runtime']=evidence
                         if job.get('optimization') and kind(ep)=='lmstudio' and evidence.get('created_instance'):
-                            key=fingerprint(ep)
-                            if key not in owned_instances: owned_instances[key]=(ep,set())
-                            owned_instances[key][1].add(evidence['created_instance'])
+                            model_key=evidence.get('model_key')
+                            if not isinstance(model_key,str) or not model_key: raise ValueError('New instance model key unavailable')
+                            key=fingerprint([ep,model_key])
+                            if key not in owned_instances: owned_instances[key]=(ep,model_key,set())
+                            owned_instances[key][2].add(evidence['created_instance'])
                         if job.get('optimization') and not evidence['verified']: raise ValueError('Requested optimization settings could not be verified before inference')
                         if cancelled(): raise InterruptedError()
                         effective_settings={**task['settings'],**({'_legacy_openai':True} if evidence.get('legacy_openai') else {})}
@@ -328,7 +336,12 @@ def run_queue(stop_worker=None):
                     finally:
                         stop.set()
                         if th: th.join(timeout=9)
-                    record['telemetry']=summarize(samples) if ep and urlparse(ep['url']).hostname in ('localhost','127.0.0.1','::1') else {'scope':'remote backend; local hardware telemetry not attributed'}
+                    if th and th.is_alive():
+                        # Never attribute an unfinished probe to this or the next run.
+                        th.join()
+                        record['telemetry']={'scope':'incomplete; sampler did not finish within collection window'}
+                    else:
+                        record['telemetry']=summarize(list(samples)) if ep and urlparse(ep['url']).hostname in ('localhost','127.0.0.1','::1') else {'scope':'remote backend; local hardware telemetry not attributed'}
                     with LOCK:
                         if cancelled():
                             record.update(id=rid+':attempt:'+str(uuid.uuid4()),status='interrupted',verification='incomplete',score=None); put('attempt',record['id'],record); break
