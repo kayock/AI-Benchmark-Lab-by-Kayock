@@ -11,6 +11,10 @@ from itertools import product
 from fastapi.responses import Response
 from .process_lock import data_lock
 from .version import VERSION
+
+EXPERIMENT_CANCEL=threading.Event()
+EXPERIMENT_DONE=threading.Event()
+EXPERIMENT_DONE.set()
 @asynccontextmanager
 async def lifespan(app):
     with data_lock():
@@ -23,7 +27,9 @@ async def lifespan(app):
         finally:
             stop_worker.set(); WAKE.set()
             DOWNLOAD_CANCEL.set()
+            EXPERIMENT_CANCEL.set()
             worker.join()
+            EXPERIMENT_DONE.wait()
             with DOWNLOAD_GUARD: download_worker=DOWNLOAD_THREAD
             if download_worker is not None: download_worker.join()
             from .managed import stop as stop_managed
@@ -75,13 +81,22 @@ def preflight(id:str):
     if not ep: raise HTTPException(404,'Endpoint not found')
     if ep.get('managed'):
         from .managed import require_owned
-        try: require_owned(ep)
-        except ValueError as exc: raise HTTPException(409,str(exc))
+        from .managed import LOCK as MANAGED_LOCK
+        with MANAGED_LOCK:
+            try: require_owned(ep)
+            except ValueError as exc: raise HTTPException(409,str(exc))
+            return inspect(ep)
     return inspect(ep)
 @app.post('/api/installed/{id}')
 def scan(id:str):
     ep=get('endpoint',id)
     if not ep: raise HTTPException(404,'Endpoint not found')
+    if ep.get('managed'):
+        from .managed import LOCK as MANAGED_LOCK, require_owned
+        with MANAGED_LOCK:
+            try: require_owned(ep)
+            except ValueError as exc: raise HTTPException(409,str(exc))
+            return reconcile_inventory(ep,inventory_v2(ep))
     return reconcile_inventory(ep,inventory_v2(ep))
 @app.get('/api/discover')
 def search(q:str): return discover_v2(q)
@@ -119,6 +134,11 @@ def validate_settings(s):
     return {'temperature':0,'context':4096,'max_tokens':256,'timeout':180,**s}
 @app.post('/api/jobs')
 def queue(body:dict):
+    with LOCK:
+        if not EXPERIMENT_DONE.is_set(): raise HTTPException(409,'Managed experiment in progress')
+        return _queue(body)
+
+def _queue(body:dict):
     targets=body.get('targets',[]); settings=body.get('settings',{}); mode=body.get('mode','quick'); trials=body.get('trials',1); custom=body.get('cases',[])
     if not isinstance(targets,list) or not targets or type(trials)!=int or not 1<=trials<=20 or mode not in ('quick','standard','extended','custom') or not isinstance(settings,dict): raise HTTPException(400,'Targets and 1–20 trials required')
     suite=[next(c for c in CASES_V2 if c[0]==cat) for cat in ('math','coding','debugging','logic','instruction','context','tool_execution')] if mode=='quick' else CASES_V2 if mode in ('standard','extended') else custom
@@ -297,7 +317,7 @@ def reset_download(body:dict):
 @app.get('/api/managed/status')
 def managed_status():
     from .managed import status
-    return status()
+    return {**status(),'experiment_active':not EXPERIMENT_DONE.is_set(),'experiment_cancelling':not EXPERIMENT_DONE.is_set() and EXPERIMENT_CANCEL.is_set()}
 
 @app.post('/api/managed/start')
 def managed_start(body:dict):
@@ -305,8 +325,8 @@ def managed_start(body:dict):
     if body.get('confirm') is not True or not isinstance(body.get('id'),str):
         raise HTTPException(400,'Explicit managed launch confirmation required')
     with LOCK:
-        if WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')):
-            raise HTTPException(409,'Wait until queued benchmarks finish before launching a server')
+        if not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')):
+            raise HTTPException(409,'Wait until queued benchmarks and experiments finish before launching a server')
         try: return start(get('model',body['id']),body.get('context',4096),body.get('gpu_layers',0),body.get('port',18081))
         except (ValueError,OSError) as exc: raise HTTPException(400,str(exc))
 
@@ -315,8 +335,8 @@ def managed_stop(body:dict):
     from .managed import stop
     if body.get('confirm') is not True: raise HTTPException(400,'Explicit stop confirmation required')
     with LOCK:
-        if WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')):
-            raise HTTPException(409,'Finish or cancel queued benchmarks before stopping the managed server')
+        if not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')):
+            raise HTTPException(409,'Finish or cancel queued benchmarks and experiments before stopping the managed server')
         return stop()
 
 @app.post('/api/managed/experiment')
@@ -329,10 +349,22 @@ def managed_experiment(body:dict):
     if set(settings)-{'context','max_tokens','temperature','timeout','seed'}:
         raise HTTPException(400,'Unsupported experiment settings')
     with LOCK:
-        if WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')) or managed.status()['running']:
+        if not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')) or managed.status()['running']:
             raise HTTPException(409,'Experiment requires idle queue and no running managed server')
-        try: return cold_warm(get('model',body['id']),settings,body.get('gpu_layers',0),body.get('port',18081),body.get('prompt','Return only the number 4.'))
-        except (ValueError,OSError,RuntimeError) as exc: raise HTTPException(400,str(exc))
+        EXPERIMENT_CANCEL.clear()
+        EXPERIMENT_DONE.clear()
+    try:
+        return cold_warm(get('model',body['id']),settings,body.get('gpu_layers',0),body.get('port',18081),body.get('prompt','Return only the number 4.'),cancel=EXPERIMENT_CANCEL.is_set)
+    except (ValueError,OSError,RuntimeError) as exc: raise HTTPException(400,str(exc))
+    finally:
+        EXPERIMENT_DONE.set()
+
+@app.post('/api/managed/experiment/cancel')
+def cancel_experiment():
+    with LOCK:
+        if EXPERIMENT_DONE.is_set(): raise HTTPException(409,'No active experiment')
+        EXPERIMENT_CANCEL.set()
+        return {'status':'cancelling'}
 
 @app.get('/api/managed/experiments')
 def managed_experiments():

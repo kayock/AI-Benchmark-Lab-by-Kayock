@@ -142,3 +142,35 @@ from lab.quantization import filename_quantization
 ])
 def test_quantization_filename_hints(name,expected):
     assert filename_quantization(name)==expected
+
+def test_stale_managed_scan_never_contacts_backend(tmp_path,monkeypatch):
+    monkeypatch.setattr(core,'ROOT',tmp_path)
+    monkeypatch.setattr(core,'DB',tmp_path/'lab.sqlite3')
+    with TestClient(app,base_url='http://127.0.0.1') as c:
+        core.put('endpoint',managed.ENDPOINT,{'id':managed.ENDPOINT,'type':'openai','backend':'llamacpp','url':'http://127.0.0.1:18081/v1','managed':True,'generation':'stale'})
+        with patch('lab.app.inventory_v2') as inventory:
+            assert c.post('/api/installed/'+managed.ENDPOINT,json={}).status_code==409
+            inventory.assert_not_called()
+
+def test_experiment_cancellation_preserves_record():
+    from lab import experiments
+    with patch('lab.managed.status',return_value={'running':False}),patch('lab.managed.start') as start,patch('lab.managed.stop'),patch('lab.core.put') as put:
+        result=experiments.cold_warm({}, {'context':8192},0,18081,'test',cancel=lambda:True)
+        assert result['status']=='cancelled' and not result['measurements']
+        start.assert_not_called()
+        assert put.call_args.args[2]['status']=='cancelled'
+
+def test_experiment_blocks_queue_and_can_cancel(tmp_path,monkeypatch):
+    import importlib
+    module=importlib.import_module('lab.app')
+    monkeypatch.setattr(core,'ROOT',tmp_path)
+    monkeypatch.setattr(core,'DB',tmp_path/'lab.sqlite3')
+    with TestClient(app,base_url='http://127.0.0.1') as c:
+        module.EXPERIMENT_DONE.clear()
+        try:
+            assert c.post('/api/jobs',json={}).status_code==409
+            assert c.post('/api/managed/experiment/cancel',json={}).json()=={'status':'cancelling'}
+            assert module.EXPERIMENT_CANCEL.is_set()
+        finally:
+            module.EXPERIMENT_DONE.set()
+            module.EXPERIMENT_CANCEL.clear()

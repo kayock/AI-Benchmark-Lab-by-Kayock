@@ -7,7 +7,10 @@
 - Download reset, paginated history, full export, local diagnostics.
 - Evidence-gated host RAM and parameter efficiency metrics.
 - Single version source. Historical measurements retain their original revision.
-- Managed runtime, cold/warm experiments and physical qualification remain pending.
+- Managed loopback llama.cpp child and fresh/resident experiments, with ownership checks and cooperative cancellation.
+- Centralized quantization hints, version-specific dependency constraints and Chromium smoke coverage.
+- Installer synchronization and current qualification documentation.
+- Physical inference qualification and byte-level archive reconciliation remain pending.
 
 # Changelog
 

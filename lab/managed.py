@@ -64,9 +64,10 @@ def require_owned(ep):
         if ep.get('id')!=ENDPOINT or not ep.get('managed') or not status()['running'] or STATE.get('status')!='ready' or ep.get('generation')!=STATE.get('generation'):
             raise ValueError('Managed endpoint no longer belongs to a live lab-owned server')
 
-def start(model,context,gpu_layers,port):
+def start(model,context,gpu_layers,port,cancel=lambda:False):
     global CHILD
     with LOCK:
+        if cancel(): raise InterruptedError('Managed startup cancelled')
         if CHILD is not None and CHILD.poll() is None: raise ValueError('Managed server already running')
         executable=core.shutil.which('llama-server')
         if not executable: raise ValueError('llama-server executable not found on PATH')
@@ -87,6 +88,7 @@ def start(model,context,gpu_layers,port):
         try:
             deadline=started+180
             while time.monotonic()<deadline:
+                if cancel(): raise InterruptedError('Managed startup cancelled')
                 if CHILD.poll() is not None: raise ValueError('Managed server exited; inspect llama-server.log')
                 try:
                     # No credentials, proxy environment or redirects on owned loopback.
