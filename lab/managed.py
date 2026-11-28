@@ -92,6 +92,8 @@ def model_paths(model):
 def model_path(model):
     return model_paths(model)[0]
 
+from .file_identity import handle_stat,path_stat
+
 def file_stamp(info):
     return (info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns,info.st_ctime_ns)
 
@@ -102,16 +104,16 @@ def content_identity(model,cancel=lambda:False):
     for path in paths:
         if cancel(): raise InterruptedError('Model identity hashing cancelled')
         h=hashlib.sha256()
-        before=file_stamp(path.stat())
+        before=file_stamp(path_stat(path))
         with path.open('rb') as stream:
-            if file_stamp(os.fstat(stream.fileno()))!=before: raise ValueError('Model changed during identity check')
+            if file_stamp(handle_stat(stream.fileno()))!=before: raise ValueError('Model changed during identity check')
             while True:
                 if cancel(): raise InterruptedError('Model identity hashing cancelled')
                 chunk=stream.read(1024*1024)
                 if not chunk: break
                 h.update(chunk)
-            if file_stamp(os.fstat(stream.fileno()))!=before: raise ValueError('Model changed during identity check')
-        if file_stamp(path.stat())!=before: raise ValueError('Model changed during identity check')
+            if file_stamp(handle_stat(stream.fileno()))!=before: raise ValueError('Model changed during identity check')
+        if file_stamp(path_stat(path))!=before: raise ValueError('Model changed during identity check')
         parts.append({'path':str(path),'stamp':list(before),'sha256':h.hexdigest()})
     combined=parts[0]['sha256'] if len(parts)==1 else hashlib.sha256(b'gguf-shards-v1\0'+b''.join(bytes.fromhex(part['sha256']) for part in parts)).hexdigest()
     result={'digest':combined,'scheme':'sha256' if len(parts)==1 else 'gguf-shards-v1','files':parts}
@@ -122,7 +124,7 @@ def verify_content_identity(identity):
     if not identity or not identity.get('files'): raise ValueError('Managed model content identity unavailable')
     for part in identity['files']:
         path=Path(part['path'])
-        if path.is_symlink() or list(file_stamp(path.stat()))!=part['stamp']: raise ValueError('Managed model files changed; restart after rescan')
+        if path.is_symlink() or list(file_stamp(path_stat(path)))!=part['stamp']: raise ValueError('Managed model files changed; restart after rescan')
     return identity['digest']
 
 def identity_for(ep,model):

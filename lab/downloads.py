@@ -8,6 +8,7 @@ import threading
 from pathlib import Path
 from urllib.parse import urlparse, urljoin
 from . import core
+from .file_identity import handle_stat,path_stat
 
 LOCK=threading.Lock()
 
@@ -21,7 +22,7 @@ def digest(path,cancel=lambda:False):
 
 def partial_stamp(path):
     try:
-        info=path.lstat()
+        info=path_stat(path)
     except FileNotFoundError:
         return None
     if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or path.is_symlink():
@@ -35,7 +36,7 @@ def open_partial(path,expected,offset):
     if partial_stamp(path)!=expected: raise ValueError('Partial changed before download')
     fd=os.open(path,flags,0o600)
     try:
-        info=os.fstat(fd)
+        info=handle_stat(fd)
         actual=partial_stamp(path)
         stamp=(info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns,info.st_ctime_ns)
         if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or actual!=stamp or (expected is not None and stamp!=expected):
@@ -145,7 +146,7 @@ def download_model(model, progress=lambda event: None, cancel=lambda: False):
             except FileExistsError: raise ValueError('Destination appeared during download; will not overwrite')
             if final.is_symlink() or partial.is_symlink() or not final.samefile(partial) or final.stat().st_nlink!=2:
                 raise ValueError('Publication identity changed; inspect retained files')
-            published=final.stat()
+            published=path_stat(final)
             if (published.st_dev,published.st_ino,published.st_size,published.st_mtime_ns)!=verified_stamp[:4]:
                 raise ValueError('Published file differs from verified identity')
             partial.unlink()
