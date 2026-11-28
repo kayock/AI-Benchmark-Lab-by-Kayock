@@ -26,6 +26,8 @@ async def lifespan(app):
             worker.join()
             with DOWNLOAD_GUARD: download_worker=DOWNLOAD_THREAD
             if download_worker is not None: download_worker.join()
+            from .managed import stop as stop_managed
+            stop_managed()
             recover_jobs()
 app=FastAPI(title='AI Benchmark Lab',version=VERSION,lifespan=lifespan)
 @app.middleware('http')
@@ -48,6 +50,7 @@ def endpoints(): return rows('endpoint')
 @app.post('/api/endpoints')
 def add_endpoint(body:dict):
     import re
+    if body.get('id')=='lab-managed-llamacpp': raise HTTPException(400,'Reserved managed endpoint ID')
     raw=body.get('url'); t=body.get('type'); i=body.get('id')
     if not isinstance(raw,str) or not isinstance(i,str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,128}',i) or t not in ('ollama','openai','lmstudio','llamacpp'):
         raise HTTPException(400,'Invalid endpoint')
@@ -286,3 +289,28 @@ def reset_download(body:dict):
             raise HTTPException(409,'Cancel active transfer before resetting partial files')
         try: return reset_partials(model)
         except (ValueError,OSError) as exc: raise HTTPException(400,str(exc))
+
+@app.get('/api/managed/status')
+def managed_status():
+    from .managed import status
+    return status()
+
+@app.post('/api/managed/start')
+def managed_start(body:dict):
+    from .managed import start
+    if body.get('confirm') is not True or not isinstance(body.get('id'),str):
+        raise HTTPException(400,'Explicit managed launch confirmation required')
+    with LOCK:
+        if any(j.get('status') in ('queued','running') for j in rows('job')):
+            raise HTTPException(409,'Wait until queued benchmarks finish before launching a server')
+        try: return start(get('model',body['id']),body.get('context',4096),body.get('gpu_layers',0),body.get('port',18081))
+        except (ValueError,OSError) as exc: raise HTTPException(400,str(exc))
+
+@app.post('/api/managed/stop')
+def managed_stop(body:dict):
+    from .managed import stop
+    if body.get('confirm') is not True: raise HTTPException(400,'Explicit stop confirmation required')
+    with LOCK:
+        if any(j.get('status') in ('queued','running') for j in rows('job')):
+            raise HTTPException(409,'Finish or cancel queued benchmarks before stopping the managed server')
+        return stop()

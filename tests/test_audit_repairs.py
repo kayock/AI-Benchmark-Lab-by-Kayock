@@ -82,3 +82,27 @@ def test_history_diagnostics_and_exports(tmp_path,monkeypatch):
         d=c.get('/api/diagnostics').json()
         assert d['database_counts']['run']==3 and d['version']==VERSION
         assert c.get('/api/version').json()['version']==VERSION
+
+from lab import managed
+from unittest.mock import patch,Mock
+
+def test_managed_arguments_loopback_and_no_shell():
+    args=managed.arguments('/usr/bin/llama-server','a model.gguf',18081,8192,4)
+    assert args==['/usr/bin/llama-server','-m','a model.gguf','--host','127.0.0.1','--port','18081','-c','8192','-ngl','4']
+    with pytest.raises(ValueError): managed.arguments('llama-server','a',80,8192,4)
+    with pytest.raises(ValueError): managed.arguments('llama-server','a',18081,8192,-1)
+
+def test_managed_stop_only_owned_child(monkeypatch):
+    child=Mock(); child.poll.return_value=None
+    monkeypatch.setattr(managed,'CHILD',child)
+    managed.stop()
+    child.terminate.assert_called_once()
+    child.wait.assert_called_once_with(timeout=10)
+    assert not managed.status()['running']
+
+def test_managed_model_changed_rejected(tmp_path):
+    p=tmp_path/'model.gguf'; p.write_bytes(b'abc'); st=p.stat()
+    model={'source':'local-gguf','local_directory':str(tmp_path),'files':[{'path':str(p),'size':st.st_size,'mtime_ns':st.st_mtime_ns}]}
+    assert managed.model_path(model)==p
+    p.write_bytes(b'different')
+    with pytest.raises(ValueError,match='changed'): managed.model_path(model)

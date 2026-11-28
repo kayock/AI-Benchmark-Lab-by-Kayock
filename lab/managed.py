@@ -1,0 +1,111 @@
+"""Explicitly launched, loopback-only llama.cpp child process.
+
+Never attach to, signal, or adopt an existing process. No shell or arbitrary
+command-line flags. A local catalog model must still match its scanned files.
+"""
+import socket
+import subprocess
+import threading
+import time
+from pathlib import Path
+from . import core
+
+LOCK=threading.RLock()
+CHILD=None
+STATE={}
+ENDPOINT='lab-managed-llamacpp'
+
+def model_path(model):
+    if not model or model.get('source')!='local-gguf' or model.get('incomplete_shards') or model.get('metadata_error') or not model.get('files'):
+        raise ValueError('Complete scanned local GGUF model required')
+    root=Path(model['local_directory']).resolve(strict=True)
+    paths=[]
+    for item in model['files']:
+        p=Path(item['path'])
+        if p.is_symlink() or not p.resolve(strict=True).is_relative_to(root) or not p.is_file() or p.suffix.lower()!='.gguf':
+            raise ValueError('Unsafe model file')
+        stat=p.stat()
+        if stat.st_size!=item['size'] or stat.st_mtime_ns!=item['mtime_ns']:
+            raise ValueError('Model changed; rescan before launching')
+        paths.append(p.resolve())
+    return paths[0]
+
+def arguments(executable,path,port,context,gpu_layers):
+    if type(context) is not int or not 1<=context<=2000000 or type(gpu_layers) is not int or not 0<=gpu_layers<=10000:
+        raise ValueError('Invalid context or GPU layer count')
+    if type(port) is not int or not 1024<=port<=65535:
+        raise ValueError('Invalid unprivileged port')
+    return [str(executable),'-m',str(path),'--host','127.0.0.1','--port',str(port),'-c',str(context),'-ngl',str(gpu_layers)]
+
+def status():
+    with LOCK:
+        result=dict(STATE)
+        result['running']=CHILD is not None and CHILD.poll() is None
+        if CHILD is not None and CHILD.poll() is not None:
+            result['exit_code']=CHILD.returncode
+        return result
+
+def stop():
+    global CHILD
+    with LOCK:
+        if CHILD is not None:
+            if CHILD.poll() is None:
+                CHILD.terminate()
+                try: CHILD.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    CHILD.kill(); CHILD.wait(timeout=10)
+            CHILD=None
+        STATE['status']='stopped'
+        return status()
+
+def start(model,context,gpu_layers,port):
+    global CHILD
+    with LOCK:
+        if CHILD is not None and CHILD.poll() is None: raise ValueError('Managed server already running')
+        executable=core.shutil.which('llama-server')
+        if not executable: raise ValueError('llama-server executable not found on PATH')
+        path=model_path(model)
+        args=arguments(executable,path,port,context,gpu_layers)
+        if core.get('endpoint',ENDPOINT) and not core.get('endpoint',ENDPOINT).get('managed'):
+            raise ValueError('Reserved endpoint ID already in use')
+        with socket.socket() as s:
+            s.bind(('127.0.0.1',port))
+        logdir=core.ROOT/'managed-runtime'; logdir.mkdir(exist_ok=True)
+        logfile=logdir/'llama-server.log'
+        if logfile.is_symlink() or logdir.is_symlink(): raise ValueError('Unsafe log destination')
+        started=time.monotonic()
+        with logfile.open('wb') as log:
+            CHILD=subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,shell=False)
+        STATE.clear(); STATE.update(status='starting',port=port,context=context,gpu_layers=gpu_layers,model_id=model['id'],pid=CHILD.pid)
+        ep={'id':ENDPOINT,'type':'openai','backend':'llamacpp','url':f'http://127.0.0.1:{port}/v1','managed':True}
+        try:
+            deadline=started+180
+            while time.monotonic()<deadline:
+                if CHILD.poll() is not None: raise ValueError('Managed server exited; inspect llama-server.log')
+                try:
+                    # No credentials, proxy environment or redirects on owned loopback.
+                    with core.requests.Session() as session:
+                        session.trust_env=False
+                        base=f'http://127.0.0.1:{port}'
+                        r=session.get(base+'/health',timeout=2,allow_redirects=False)
+                        if r.status_code==200:
+                            models=session.get(base+'/v1/models',timeout=2,allow_redirects=False)
+                            if models.status_code==200:
+                                ids=[m['id'] for m in models.json().get('data',[]) if m.get('id')]
+                                props=session.get(base+'/props',timeout=2,allow_redirects=False)
+                                if props.status_code==200 and len(ids)==1:
+                                    data=props.json()
+                                    actual=(data.get('default_generation_settings') or {}).get('n_ctx',data.get('n_ctx'))
+                                    reported=data.get('model_path')
+                                    if actual!=context or not reported or Path(reported).resolve()!=path:
+                                        raise ValueError('Managed server model/context readback mismatch')
+                                    if CHILD.poll() is not None: raise ValueError('Managed server exited during startup')
+                                    core.put('endpoint',ENDPOINT,ep)
+                                    STATE.update(status='ready',exact_model_id=ids[0],startup_s=time.monotonic()-started)
+                                    return status()
+                except core.requests.RequestException: pass
+                time.sleep(.25)
+            raise ValueError('Managed server startup deadline exceeded')
+        except Exception:
+            stop()
+            raise
