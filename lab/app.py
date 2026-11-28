@@ -432,11 +432,11 @@ def ollama_experiment(body:dict):
     from .experiments import ollama_residency
     if body.get('confirm') is not True or not isinstance(body.get('endpoint'),str) or not isinstance(body.get('model'),str):
         raise HTTPException(400,'Explicit confirmation, endpoint and exact model required')
-    ep=get('endpoint',body['endpoint'])
-    if not ep or kind(ep)!='ollama' or ep.get('type')!='ollama': raise HTTPException(400,'Ollama endpoint required')
     settings=validate_settings(body.get('settings',{}))
     if set(settings)-{'context','max_tokens','temperature','timeout','seed'}: raise HTTPException(400,'Unsupported experiment settings')
     with LOCK:
+        ep=get('endpoint',body['endpoint'])
+        if not ep or kind(ep)!='ollama' or ep.get('type')!='ollama': raise HTTPException(400,'Ollama endpoint required')
         if BACKEND_OPERATION.is_set() or not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')):
             raise HTTPException(409,'Experiment requires idle queue')
         EXPERIMENT_CANCEL.clear()
@@ -451,12 +451,12 @@ def backend_experiment(body:dict):
     from .experiments import backend_residency
     if body.get('confirm') is not True or not isinstance(body.get('endpoint'),str) or not isinstance(body.get('model'),str):
         raise HTTPException(400,'Explicit confirmation, endpoint and exact model required')
-    ep=get('endpoint',body['endpoint'])
-    if not ep or kind(ep) not in ('lmstudio','llamacpp') or ep.get('managed'):
-        raise HTTPException(400,'External LM Studio or llama.cpp router required')
     settings=validate_settings(body.get('settings',{}))
     if set(settings)-{'context','max_tokens','temperature','timeout'}: raise HTTPException(400,'Unsupported residency settings')
     with LOCK:
+        ep=get('endpoint',body['endpoint'])
+        if not ep or kind(ep) not in ('lmstudio','llamacpp') or ep.get('managed'):
+            raise HTTPException(400,'External LM Studio or llama.cpp router required')
         if BACKEND_OPERATION.is_set() or not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')):
             raise HTTPException(409,'Experiment requires idle queue')
         EXPERIMENT_CANCEL.clear()

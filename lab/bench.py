@@ -83,7 +83,7 @@ def infer(ep,model,prompt,settings,cancel):
                 if reported_model is not None and reported_model!=d['model']: raise ValueError('Model identity changed during streaming')
                 if d['model']!=model: raise ValueError('Backend returned unexpected model identity')
                 reported_model=d['model']
-            if d.get('done'): terminal=True
+            if oll and d.get('done') is True: terminal=True
             if oll:
                 token=d.get('message',{}).get('content',''); stats.update({k:v for k,v in d.items() if k.endswith('_duration') or k.endswith('_count')}); finish=d.get('done_reason',finish)
             else:
@@ -103,6 +103,7 @@ def infer(ep,model,prompt,settings,cancel):
                 end=time.perf_counter(); parts.append(token)
                 text_size+=len(token)
                 if text_size>2_000_000: raise ValueError('Response exceeds safety limit')
+            if oll and terminal: break
     elapsed=time.perf_counter()-start
     if cancel(): raise InterruptedError('Cancelled')
     if not terminal: raise RuntimeError('Incomplete stream')

@@ -147,6 +147,9 @@ def backend_residency(ep,model,settings,prompt,cancel=lambda:False):
             reply=post(root(ep),'/api/v1/models/load',{'model':model,'context_length':settings['context'],'echo_load_config':True})
             instance=reply.get('instance_id') or reply.get('model_instance_id')
             if not isinstance(instance,str) or not instance or instance in prior: raise ValueError('New instance identity not established')
+            fresh=core.fetch(root(ep),'/api/v1/models')
+            owners=[m.get('key') for m in fresh.get('models',[]) for i in m.get('loaded_instances',[]) if i.get('id')==instance]
+            if owners!=[model]: raise ValueError('New instance ownership not verified')
             owned.add(instance)
             result['load']={'request_s':time.perf_counter()-started,'backend_load_s':reply.get('load_time_seconds'),'instance':instance}
             checkpoint()
@@ -195,7 +198,7 @@ def backend_residency(ep,model,settings,prompt,cancel=lambda:False):
     finally:
         if backend=='lmstudio':
             for instance in list(owned):
-                try: unload_owned_lm_instance(ep,instance,owned)
+                try: unload_owned_lm_instance(ep,instance,owned,model)
                 except Exception as exc: result.update(status='error',cleanup_error=str(exc))
             result['residency_policy']='Cleanup targets only newly returned LM Studio instance IDs.'
         else:

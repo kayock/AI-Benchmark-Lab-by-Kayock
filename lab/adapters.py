@@ -11,10 +11,17 @@ def post(ep,path,payload):
     from .network import backend_request, bounded_lines
     with backend_request(ep,'POST',endpoint_url(ep['url'],path),headers=headers(ep),json=payload,timeout=180) as r: return r.json()
 CONTROLS={'context','num_gpu','num_thread','num_batch','flash_attention','kv_placement','kv_precision','tensor_split','gpu_offload','eval_batch_size','offload_kv_cache_to_gpu'}
-def unload_owned_lm_instance(ep, instance, owned):
+def unload_owned_lm_instance(ep, instance, owned, model_key=None):
     """Only unload instances explicitly loaded by this benchmark worker."""
     if instance not in owned: raise ValueError('Refusing to unload an instance not owned by the benchmark')
     base=root(ep)
+    if model_key is not None:
+        inventory=fetch(base,'/api/v1/models')
+        owners=[m.get('key') for m in inventory.get('models',[]) for i in m.get('loaded_instances',[]) if i.get('id')==instance]
+        if not owners:
+            owned.discard(instance)
+            return
+        if owners!=[model_key]: raise ValueError('Refusing to unload instance with changed or ambiguous model ownership')
     post(base,'/api/v1/models/unload',{'instance_id':instance})
     deadline=time.monotonic()+30
     while time.monotonic()<deadline:
@@ -46,12 +53,15 @@ def prepare(ep,model,settings):
             try:
                 if not isinstance(instance,str) or not instance: raise ValueError('LM Studio load did not return an instance ID')
                 if instance in prior_ids: raise ValueError('LM Studio returned a pre-existing instance; refusing ownership')
+                inventory=fetch(base,'/api/v1/models')
+                owners=[entry.get('key') for entry in inventory.get('models',[]) for i in entry.get('loaded_instances',[]) if i.get('id')==instance]
+                if owners!=[m['key']]: raise ValueError('LM Studio new instance ownership not verified')
                 evidence['created_instance']=instance
-                inventory=fetch(base,'/api/v1/models'); matching=[i for entry in inventory.get('models',[]) if entry.get('key')==m['key'] for i in entry.get('loaded_instances',[]) if i.get('id')==instance and all(i.get('config',{}).get(k)==v for k,v in config.items())]
+                matching=[i for entry in inventory.get('models',[]) if entry.get('key')==m['key'] for i in entry.get('loaded_instances',[]) if i.get('id')==instance and all(i.get('config',{}).get(k)==v for k,v in config.items())]
                 if not matching: raise ValueError('LM Studio did not verify requested runtime configuration')
             except Exception:
                 if evidence.get('created_instance') and instance not in prior_ids:
-                    unload_owned_lm_instance(ep,instance,{instance})
+                    unload_owned_lm_instance(ep,instance,{instance},m['key'])
                 raise
         if not matching: raise ValueError('LM Studio did not verify requested runtime configuration')
         evidence.update(verified=True,applied=matching[0].get('config',{}),model=matching[0]['id'],model_key=m['key'],variant=m.get('selected_variant'),model_size=m.get('size_bytes'))
@@ -173,6 +183,7 @@ def lm_native_infer(ep,model,prompt,settings,cancel):
             if t=='model_load.end': load=d.get('load_time_seconds')
             if t=='chat.end':
                 stats=(d.get('result') or {}).get('stats',{}); ended=True
+                break
     if cancel(): raise InterruptedError('Cancelled')
     if not ended or first is None: raise RuntimeError('Incomplete LM Studio stream')
     if instance!=model: raise RuntimeError('LM Studio returned unexpected model instance')
