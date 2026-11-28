@@ -15,6 +15,12 @@ from .version import VERSION
 EXPERIMENT_CANCEL=threading.Event()
 EXPERIMENT_DONE=threading.Event()
 EXPERIMENT_DONE.set()
+BACKEND_OPERATION=threading.Event()
+
+def require_idle_backend():
+    if BACKEND_OPERATION.is_set() or not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')):
+        raise HTTPException(409,'Finish active benchmarks, experiments and model operations first')
+
 @asynccontextmanager
 async def lifespan(app):
     with data_lock():
@@ -74,7 +80,10 @@ def add_endpoint(body:dict):
     ep=dict(id=i,type='openai' if t in ('lmstudio','llamacpp') else t,url=url,key_env=body.get('key_env','LAB_UNUSED_KEY'),backend=backend)
     if ep['backend'] not in ('ollama','openai','lmstudio','llamacpp'): raise HTTPException(400,'Invalid backend adapter')
     if not valid_key_env(ep['key_env']): raise HTTPException(400,'Invalid credential variable; use LAB_API_KEY_*')
-    put('endpoint',i,ep); return ep
+    with LOCK:
+        require_idle_backend()
+        put('endpoint',i,ep)
+    return ep
 @app.get('/api/preflight/{id}')
 def preflight(id:str):
     from .preflight import inspect
@@ -141,7 +150,7 @@ def validate_settings(s):
 @app.post('/api/jobs')
 def queue(body:dict):
     with LOCK:
-        if not EXPERIMENT_DONE.is_set(): raise HTTPException(409,'Managed experiment in progress')
+        if BACKEND_OPERATION.is_set() or not EXPERIMENT_DONE.is_set(): raise HTTPException(409,'Backend operation in progress')
         return _queue(body)
 
 def _queue(body:dict):
@@ -196,7 +205,7 @@ def jobs(summary:bool=False):
 @app.post('/api/jobs/{id}/{action}')
 def control(id:str,action:str):
     with LOCK:
-        if action=='resume' and not EXPERIMENT_DONE.is_set():
+        if action=='resume' and (BACKEND_OPERATION.is_set() or not EXPERIMENT_DONE.is_set()):
             raise HTTPException(409,'Managed experiment in progress')
         try: return transition(id,action)
         except KeyError: raise HTTPException(404,'Job not found')
@@ -249,21 +258,37 @@ def export_csv(): return Response(csv_runs(rows('run')+rows('attempt')),media_ty
 def version(): return {'version':VERSION}
 @app.post('/api/ollama/{id}/pull')
 def pull(id:str,body:dict):
-    ep=get('endpoint',id)
-    if not ep or ep['type']!='ollama' or body.get('confirm') is not True or not body.get('model'): raise HTTPException(400,'Confirmed Ollama model required')
+    from .network import backend_request
     from fastapi.responses import StreamingResponse
+    from starlette.background import BackgroundTask
+    with LOCK:
+        ep=get('endpoint',id)
+        if not ep or ep['type']!='ollama' or body.get('confirm') is not True or not isinstance(body.get('model'),str) or not body['model']:
+            raise HTTPException(400,'Confirmed Ollama model required')
+        require_idle_backend()
+        BACKEND_OPERATION.set()
     def stream():
-        with requests.post(endpoint_url(ep['url'],'/api/pull'),headers=headers(ep),json={'model':body['model'],'stream':True},stream=True,timeout=(10,300)) as r:
-            r.raise_for_status(); yield from r.iter_lines(keepends=True)
-    return StreamingResponse(stream(),media_type='application/x-ndjson')
+        try:
+            with backend_request(ep,'POST',endpoint_url(ep['url'],'/api/pull'),headers=headers(ep),json={'model':body['model'],'stream':True},stream=True,timeout=(10,300)) as r:
+                yield from r.iter_lines(keepends=True)
+        finally: BACKEND_OPERATION.clear()
+    return StreamingResponse(stream(),media_type='application/x-ndjson',background=BackgroundTask(BACKEND_OPERATION.clear))
+
 @app.post('/api/ollama/{id}/delete')
 def delete(id:str,body:dict):
-    ep=get('endpoint',id)
-    if not ep or ep['type']!='ollama' or body.get('confirm') is not True or not body.get('model'): raise HTTPException(400,'Confirmed Ollama model required')
-    r=requests.delete(endpoint_url(ep['url'],'/api/delete'),headers=headers(ep),json={'model':body['model']},timeout=30); r.raise_for_status(); key=id+':'+body['model']; m=get('model',key)
-    if m: put('model',key,{**m,'installed':False,'inventory_missing':now()})
-    return {'deleted':True}
-
+    from .network import backend_request
+    with LOCK:
+        ep=get('endpoint',id)
+        if not ep or ep['type']!='ollama' or body.get('confirm') is not True or not isinstance(body.get('model'),str) or not body['model']:
+            raise HTTPException(400,'Confirmed Ollama model required')
+        require_idle_backend()
+        BACKEND_OPERATION.set()
+    try:
+        with backend_request(ep,'DELETE',endpoint_url(ep['url'],'/api/delete'),headers=headers(ep),json={'model':body['model']},timeout=30): pass
+        key=id+':'+body['model']; m=get('model',key)
+        if m: put('model',key,{**m,'installed':False,'inventory_missing':now()})
+        return {'deleted':True}
+    finally: BACKEND_OPERATION.clear()
 
 # One active download per application process. Partial files survive cancellation.
 DOWNLOAD_GUARD=threading.Lock()
@@ -367,7 +392,7 @@ def managed_start(body:dict):
     if body.get('confirm') is not True or not isinstance(body.get('id'),str):
         raise HTTPException(400,'Explicit managed launch confirmation required')
     with LOCK:
-        if not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')):
+        if BACKEND_OPERATION.is_set() or not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')):
             raise HTTPException(409,'Wait until queued benchmarks and experiments finish before launching a server')
         try: return start(get('model',body['id']),body.get('context',4096),body.get('gpu_layers',0),body.get('port',18081))
         except (ValueError,OSError) as exc: raise HTTPException(400,str(exc))
@@ -377,7 +402,7 @@ def managed_stop(body:dict):
     from .managed import stop
     if body.get('confirm') is not True: raise HTTPException(400,'Explicit stop confirmation required')
     with LOCK:
-        if not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')):
+        if BACKEND_OPERATION.is_set() or not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')):
             raise HTTPException(409,'Finish or cancel queued benchmarks and experiments before stopping the managed server')
         return stop()
 
@@ -391,7 +416,7 @@ def managed_experiment(body:dict):
     if set(settings)-{'context','max_tokens','temperature','timeout','seed'}:
         raise HTTPException(400,'Unsupported experiment settings')
     with LOCK:
-        if not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')) or managed.status()['running']:
+        if BACKEND_OPERATION.is_set() or not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')) or managed.status()['running']:
             raise HTTPException(409,'Experiment requires idle queue and no running managed server')
         EXPERIMENT_CANCEL.clear()
         EXPERIMENT_DONE.clear()
@@ -411,7 +436,7 @@ def ollama_experiment(body:dict):
     settings=validate_settings(body.get('settings',{}))
     if set(settings)-{'context','max_tokens','temperature','timeout','seed'}: raise HTTPException(400,'Unsupported experiment settings')
     with LOCK:
-        if not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')):
+        if BACKEND_OPERATION.is_set() or not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')):
             raise HTTPException(409,'Experiment requires idle queue')
         EXPERIMENT_CANCEL.clear()
         EXPERIMENT_DONE.clear()
@@ -431,7 +456,7 @@ def backend_experiment(body:dict):
     settings=validate_settings(body.get('settings',{}))
     if set(settings)-{'context','max_tokens','temperature','timeout'}: raise HTTPException(400,'Unsupported residency settings')
     with LOCK:
-        if not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')):
+        if BACKEND_OPERATION.is_set() or not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')):
             raise HTTPException(409,'Experiment requires idle queue')
         EXPERIMENT_CANCEL.clear()
         EXPERIMENT_DONE.clear()

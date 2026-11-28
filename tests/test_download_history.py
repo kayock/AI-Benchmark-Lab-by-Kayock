@@ -36,7 +36,8 @@ def test_download_history_persisted(tmp_path,monkeypatch):
 def test_stop_request_is_generation_scoped(tmp_path,monkeypatch):
     setup_db(tmp_path,monkeypatch)
     with pytest.raises(RuntimeError): stop_request()
-    core.put('launcher','active',{'generation':'old','status':'running'})
+    import os
+    core.put('launcher','active',{'generation':'old','status':'running','pid':os.getpid(),'create_time':core.psutil.Process(os.getpid()).create_time()})
     assert stop_request()=='old'
     core.put('launcher','active',{'generation':'new','status':'running'})
     assert core.get('launcher-stop','new') is None

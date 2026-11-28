@@ -68,6 +68,9 @@ def download_model(model, progress=lambda event: None, cancel=lambda: False):
             final=root/Path(item['name']).name
             partial=final.with_suffix('.gguf.part')
             if final.is_symlink() or partial.is_symlink(): raise ValueError('Symbolic link in download destination')
+            if final.is_file() and partial.is_file() and final.samefile(partial) and final.stat().st_nlink==2:
+                if final.stat().st_size!=item['size'] or digest(final,cancel)!=item['sha256'].lower(): raise ValueError('Interrupted publication failed verification')
+                partial.unlink()
             if any(p.exists() and (not p.is_file() or p.stat().st_nlink!=1) for p in (final,partial)): raise ValueError('Unsafe non-regular or linked destination')
             if final.exists():
                 if final.stat().st_size==item['size'] and digest(final,cancel)==item['sha256'].lower(): continue

@@ -1,4 +1,4 @@
-import re, statistics
+import re, statistics, math
 from .core import *
 from .version import VERSION
 from .adapters import kind, prepare, after, telemetry, lm_native_infer, unload_owned_lm_instance
@@ -15,7 +15,11 @@ def strict_json(text):
             result[k]=v
         return result
     def invalid(value): raise ValueError('Nonfinite JSON value')
-    return json.loads(text,object_pairs_hook=pairs,parse_constant=invalid)
+    def finite(value):
+        n=float(value)
+        if not math.isfinite(n): raise ValueError('Nonfinite JSON value')
+        return n
+    return json.loads(text,object_pairs_hook=pairs,parse_constant=invalid,parse_float=finite)
 
 def same_json(a,b):
     if type(a) is not type(b): return False
@@ -70,11 +74,14 @@ def infer(ep,model,prompt,settings,cancel):
                 if not line.startswith('data:'): continue
                 line=line[5:].strip()
                 if line=='[DONE]': terminal=True; break
-            d=json.loads(line)
+            if len(line)>2_100_000: raise ValueError('Stream event too large')
+            d=strict_json(line)
+            if not isinstance(d,dict): raise ValueError('Invalid stream event')
             if d.get('error'): raise RuntimeError(str(d['error']))
             telemetry(d,stats)
             if d.get('model'):
                 if reported_model is not None and reported_model!=d['model']: raise ValueError('Model identity changed during streaming')
+                if d['model']!=model: raise ValueError('Backend returned unexpected model identity')
                 reported_model=d['model']
             if d.get('done'): terminal=True
             if oll:
@@ -83,10 +90,14 @@ def infer(ep,model,prompt,settings,cancel):
                 ch=d.get('choices') or []; token=ch[0].get('delta',{}).get('content') or '' if ch else ''; usage.update(d.get('usage') or {}); finish=ch[0].get('finish_reason') or finish if ch else finish
             if not oll and ch:
                 for tc in ch[0].get('delta',{}).get('tool_calls',[]):
-                    x=tool_calls.setdefault(tc.get('index',0),{'id':'','name':'','arguments':''}); x['id']+=tc.get('id') or ''; fn=tc.get('function',{}); x['name']+=fn.get('name') or ''; x['arguments']+=fn.get('arguments') or ''
+                    index=tc.get('index',0)
+                    if type(index) is not int or not 0<=index<16: raise ValueError('Tool call limit exceeded')
+                    x=tool_calls.setdefault(index,{'id':'','name':'','arguments':''}); x['id']+=tc.get('id') or ''; fn=tc.get('function',{}); x['name']+=fn.get('name') or ''; x['arguments']+=fn.get('arguments') or ''
             if oll:
                 for i,tc in enumerate(d.get('message',{}).get('tool_calls',[])):
+                    if i>=16: raise ValueError('Tool call limit exceeded')
                     fn=tc.get('function',{}); tool_calls[i]={'id':str(i),'name':fn.get('name'),'arguments':json.dumps(fn.get('arguments',{}))}
+            if any(len(x['arguments'])>16384 or len(x['id'])>512 or len(x['name'] or '')>128 for x in tool_calls.values()): raise ValueError('Tool call size limit exceeded')
             if token:
                 if first is None: first=time.perf_counter()
                 end=time.perf_counter(); parts.append(token)
@@ -94,7 +105,7 @@ def infer(ep,model,prompt,settings,cancel):
                 if text_size>2_000_000: raise ValueError('Response exceeds safety limit')
     elapsed=time.perf_counter()-start
     if cancel(): raise InterruptedError('Cancelled')
-    if not terminal and not finish: raise RuntimeError('Incomplete stream')
+    if not terminal: raise RuntimeError('Incomplete stream')
     if first is None and not tool_calls: raise RuntimeError('No streamed text received')
     if oll and not stats.get('eval_count'): raise RuntimeError('Missing Ollama completion telemetry')
     gen=stats.get('eval_count',usage.get('completion_tokens')); dur=stats.get('eval_duration'); pp=stats.get('prompt_eval_duration'); pc=stats.get('prompt_eval_count',usage.get('prompt_tokens'))
@@ -126,11 +137,11 @@ def aggregate_tool_turns(turns, wall_s):
     """Aggregate complete interaction; never substitute missing telemetry."""
     def total(key):
         values=[t.get(key) for t in turns]
-        return sum(values) if all(type(v) in (int,float) and v>=0 for v in values) else None
+        return sum(values) if all(type(v) in (int,float) and math.isfinite(v) and v>=0 for v in values) else None
     def rate(count_key,rate_key):
         counts=[t.get(count_key) for t in turns]
         rates=[t.get(rate_key) for t in turns]
-        if not all(type(c) in (int,float) and c>=0 and type(r) in (int,float) and r>0 for c,r in zip(counts,rates)): return None
+        if not all(type(c) in (int,float) and math.isfinite(c) and c>=0 and type(r) in (int,float) and math.isfinite(r) and r>0 for c,r in zip(counts,rates)): return None
         duration=sum(c/r for c,r in zip(counts,rates))
         return sum(counts)/duration if duration else None
     return {'total_s':wall_s,'ttft_s':turns[0].get('ttft_s'),

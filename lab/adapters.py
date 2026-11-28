@@ -144,9 +144,13 @@ def lm_native_infer(ep,model,prompt,settings,cancel):
             if cancel(): raise InterruptedError()
             if time.perf_counter()-start>settings.get('timeout',180): raise TimeoutError('Inference deadline exceeded')
             if not raw or not raw.startswith(b'data:'): continue
-            d=json.loads(raw[5:]); t=d.get('type')
+            from .bench import strict_json
+            if len(raw)>2_100_000: raise ValueError('Stream event too large')
+            d=strict_json(raw[5:]); t=d.get('type')
             if t=='error': raise RuntimeError(str(d))
-            if t=='chat.start': instance=d.get('model_instance_id')
+            if t=='chat.start':
+                instance=d.get('model_instance_id')
+                if instance!=model: raise ValueError('LM Studio returned unexpected model instance')
             if t=='message.delta':
                 v=d.get('content',''); text.append(v)
                 text_size+=len(v)

@@ -16,6 +16,10 @@ def stop_request():
     record=core.get('launcher','active')
     if not record or record.get('status')!='running':
         raise RuntimeError('No cooperative launcher registered in this data directory')
+    try:
+        proc=core.psutil.Process(record['pid'])
+        if proc.create_time()!=record['create_time'] or not proc.is_running(): raise RuntimeError('Launcher is no longer running')
+    except (KeyError,core.psutil.Error): raise RuntimeError('No live cooperative launcher verified')
     core.put('launcher-stop',record['generation'],{'generation':record['generation']})
     return record['generation']
 
@@ -44,7 +48,7 @@ def main():
     @asynccontextmanager
     async def lifespan(application):
         async with original(application):
-            core.put('launcher','active',{'generation':generation,'status':'running'})
+            core.put('launcher','active',{'generation':generation,'status':'running','pid':os.getpid(),'create_time':core.psutil.Process(os.getpid()).create_time()})
             worker=threading.Thread(target=watch,daemon=True)
             worker.start()
             try: yield
