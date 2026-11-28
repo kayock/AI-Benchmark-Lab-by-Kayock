@@ -7,14 +7,17 @@ GIB=2**30
 PRECISION={'f32':4,'f16':2,'bf16':2,'q8_0':34/32,'q4_0':18/32}
 TASK_CATEGORIES={'conversation':{'reading','instruction'},'assistant':{'instruction','context','tool_execution'},'coding':{'coding','debugging','coding_execution','coding_synthesis'},'math':{'math'},'science':{'math','logic','factual'},'creative':{'creative'},'tools':{'tool_execution','tools','json'},'agent':{'agent_text','tool_execution','multi-step','instruction'},'context':{'context'},'speed':set(),'intelligence':set()}
 def kv_bytes(model, context, precision='f16'):
-    a=model.get('architecture_config') or {}; a=a.get('text_config',a)
+    a=model.get('architecture_config') or {}
+    if not isinstance(a,dict): return None
+    a=a.get('text_config',a)
+    if not isinstance(a,dict): return None
     layers=a.get('num_hidden_layers'); heads=a.get('num_attention_heads'); kv=a.get('num_key_value_heads') or heads; hidden=a.get('hidden_size'); dim=a.get('head_dim') or (hidden//heads if isinstance(hidden,int) and isinstance(heads,int) and heads>0 and hidden%heads==0 else None)
     # MLA, recurrent and hybrid architectures need different formulas.
     typ=str(a.get('model_type',model.get('architecture',''))).lower()
     if any(x in typ for x in ('deepseek_v2','deepseek_v3','deepseek2','deepseek3','mamba','rwkv','jamba','qwen3_next','qwen3_5')) or a.get('kv_lora_rank') or a.get('layer_types') or a.get('sliding_window') and a.get('use_sliding_window',True): return None
-    if not all(isinstance(x,int) and x>0 for x in (layers,heads,kv,dim,context)) or precision not in PRECISION: return None
+    if not all(type(x) is int and 0<x<=2_000_000 for x in (layers,heads,kv,dim,context)) or precision not in PRECISION: return None
     vdim=a.get('value_head_dim') or dim
-    if not isinstance(vdim,int) or vdim<=0: return None
+    if type(vdim) is not int or not 0<vdim<=2_000_000: return None
     return math.ceil(layers*kv*(dim+vdim)*context*PRECISION[precision])
 def hardware_key(h):
     return fingerprint({'cpu':h.get('cpu'),'architecture':h.get('architecture'),'threads':h.get('threads'),'ram':h.get('ram_total'),'gpus':sorted([(g.get('id'),g.get('total_mib')) for g in h.get('gpus',[])],key=lambda x:str(x[0]))})
@@ -61,8 +64,8 @@ def hybrid_layer_plan(weights, kv, layers, capacities, ram, reserve, placement):
 def estimate(m,h,context=4096,precision='f16',placement='gpu',fallback=None):
     kv=kv_bytes(m,context,precision); source='architecture estimate' if kv is not None else 'manual assumption' if fallback is not None else 'unknown'; kv=kv if kv is not None else fallback
     size=m.get('size'); devices=[g for g in h['gpus'] if g.get('free_mib') is not None and not g.get('shared_memory') and not g.get('integrated')]; free=[max(0,int(g['free_mib']*2**20)) for g in devices]; ram=h['ram_free']; reserve=512*2**20
-    need=None; label='Compatibility unknown'; plan=[]; split=None; hybrid=None; cfg=m.get('architecture_config') or {}; cfg=cfg.get('text_config',cfg)
-    if isinstance(size,(int,float)) and size>0 and kv is not None and not m.get('incomplete_shards') and not (m.get('sharded') and not m.get('files')):
+    need=None; label='Compatibility unknown'; plan=[]; split=None; hybrid=None; cfg=m.get('architecture_config') or {}; cfg=cfg if isinstance(cfg,dict) else {}; cfg=cfg.get('text_config',cfg); cfg=cfg if isinstance(cfg,dict) else {}
+    if type(size) in (int,float) and 0<size<=2**63-1 and type(kv) in (int,float) and 0<=kv<=2**63-1 and not m.get('incomplete_shards') and not (m.get('sharded') and not m.get('files')):
         weights=math.ceil(size*1.1); gpu_kv=kv if placement=='gpu' else 0; cpu_kv=kv-gpu_kv; need=weights+kv+reserve
         capacities=[max(0,x-reserve) for x in free]; required=weights+gpu_kv
         if ram>=cpu_kv+reserve and any(x>=required for x in capacities): label='Full GPU compatible'; plan=[required if i==next(j for j,x in enumerate(capacities) if x>=required) else 0 for i in range(len(free))]
@@ -74,7 +77,7 @@ def estimate(m,h,context=4096,precision='f16',placement='gpu',fallback=None):
             elif capacities and (hybrid:=hybrid_layer_plan(weights,kv,cfg.get('num_hidden_layers'),capacities,ram,reserve,placement)) is not None: label='Hybrid CPU/GPU compatible'; plan=hybrid['gpu']
             elif ram>=need: label='CPU compatible'
             elif not any(g.get('free_mib') is None for g in h['gpus']): label='Insufficient resources'
-    cfg=m.get('architecture_config') or {}; cfg=cfg.get('text_config',cfg); max_ctx=m.get('max_context') or cfg.get('max_position_embeddings')
+    cfg=m.get('architecture_config') or {}; cfg=cfg if isinstance(cfg,dict) else {}; cfg=cfg.get('text_config',cfg); cfg=cfg if isinstance(cfg,dict) else {}; max_ctx=m.get('max_context') or cfg.get('max_position_embeddings')
     if isinstance(max_ctx,int) and context>max_ctx: label='Insufficient resources'; plan=[]; hybrid=None; split=None
     return dict(model=m,classification=label,estimated_bytes=need,context=context,evidence={'weight_bytes':size,'kv_bytes':kv,'kv_source':source,'precision':precision,'placement':placement,'per_gpu_free_bytes':free,'per_gpu_ids':[g.get('id') for g in devices],'allocation_method':'whole-layer hybrid approximation' if hybrid is not None else 'equal-layer approximation' if split is not None else 'single-device estimate or unavailable','per_gpu_estimated_allocation':plan,'estimated_cpu_bytes':hybrid['cpu_bytes'] if hybrid is not None else None,'estimated_cpu_layers':hybrid['cpu_layers'] if hybrid is not None else None,'ram_free_bytes':ram,'reserve_per_device':reserve,'model_max_context':max_ctx},note='Estimate only; equal-layer estimates do not establish exact tensor placement, runtime support, scratch buffers or remote hardware capacity; explicitly shared-memory devices are excluded from dedicated VRAM totals.')
 def ranked_recommendations(models,h,runs,task,context,precision,placement,fallback,jobs=None):

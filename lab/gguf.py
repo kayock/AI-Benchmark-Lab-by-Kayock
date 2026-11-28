@@ -1,7 +1,7 @@
 """Read a bounded GGUF metadata prefix; never download entire weights.
 GGUF v2/v3 little-endian scalar metadata only. Tensor payload is never read.
 """
-import struct, io, re
+import struct, io, re, math
 import requests
 from urllib.parse import urlparse
 LIMIT=2*1024*1024
@@ -30,9 +30,14 @@ def parse_prefix(data):
     tensors=unpack('Q'); count=unpack('Q')
     if count>100000: raise ValueError('Too many metadata keys')
     complete=True
+    seen=set()
     for _ in range(count):
         try:
-            k=string(); t=unpack('I'); v=value(t,True)
+            k=string()
+            if k in seen: raise ValueError('Duplicate GGUF metadata key')
+            seen.add(k)
+            t=unpack('I'); v=value(t,True)
+            if isinstance(v,float) and not math.isfinite(v): raise ValueError('Nonfinite GGUF metadata value')
             if v is not None and (k.startswith('general.') or re.search(r'\.(?:block_count|context_length|embedding_length|attention\.(?:head_count|head_count_kv|key_length|value_length|sliding_window)|rope\.dimension_count|expert_count|expert_used_count)$',k)):
                 output[k]=v
         except EOFError: complete=False; break

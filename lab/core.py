@@ -3,21 +3,28 @@ import os, sys, json, time, platform, shutil, subprocess, sqlite3, threading, ha
 from pathlib import Path
 from datetime import datetime, timezone
 import psutil, requests
+from contextlib import closing, contextmanager
 ROOT=Path(os.environ.get('LAB_DATA',str(Path.home()/'.ai-benchmark-lab')))
 ROOT.mkdir(parents=True,exist_ok=True)
 DB=ROOT/'lab.sqlite3'
 def now(): return datetime.now(timezone.utc).isoformat()
 def conn():
     c=sqlite3.connect(DB,timeout=30); c.row_factory=sqlite3.Row; return c
+@contextmanager
+def transaction():
+    with closing(conn()) as c:
+        with c:
+            yield c
+
 def init():
-    with conn() as c:
+    with transaction() as c:
         c.executescript('''PRAGMA journal_mode=WAL;
         CREATE TABLE IF NOT EXISTS records(kind TEXT,id TEXT,body TEXT,PRIMARY KEY(kind,id));''')
 def put(kind,id,body):
-    with conn() as c: c.execute('INSERT OR REPLACE INTO records VALUES(?,?,?)',(kind,id,json.dumps(body)))
+    with transaction() as c: c.execute('INSERT OR REPLACE INTO records VALUES(?,?,?)',(kind,id,json.dumps(body)))
 def archive_failed_run(id):
     """Move a failed result into history exactly once, in one transaction."""
-    with conn() as c:
+    with transaction() as c:
         c.execute('BEGIN IMMEDIATE')
         row=c.execute("SELECT body FROM records WHERE kind='run' AND id=?",(id,)).fetchone()
         if not row: return False
@@ -29,15 +36,18 @@ def archive_failed_run(id):
         c.execute("DELETE FROM records WHERE kind='run' AND id=?",(id,))
         return True
 def get(kind,id):
-    with conn() as c: r=c.execute('SELECT body FROM records WHERE kind=? AND id=?',(kind,id)).fetchone()
+    with transaction() as c: r=c.execute('SELECT body FROM records WHERE kind=? AND id=?',(kind,id)).fetchone()
     return json.loads(r[0]) if r else None
 def rows(kind):
-    with conn() as c: return [json.loads(r[0]) for r in c.execute('SELECT body FROM records WHERE kind=? ORDER BY rowid DESC',(kind,))]
+    with transaction() as c: return [json.loads(r[0]) for r in c.execute('SELECT body FROM records WHERE kind=? ORDER BY rowid DESC',(kind,))]
 def command(args):
     try: return subprocess.run(args,capture_output=True,text=True,timeout=8,check=True).stdout.strip()
     except (OSError,subprocess.SubprocessError): return None
 def num(s):
-    try: return float(s.strip())
+    try:
+        import math
+        value=float(s.strip())
+        return value if math.isfinite(value) else None
     except (ValueError,AttributeError): return None
 def hardware():
     vm=psutil.virtual_memory(); disk=shutil.disk_usage(ROOT); gpus=[]
@@ -52,7 +62,8 @@ def hardware():
             if not p.name[4:].isdigit(): continue
             d=p/'device'; vendor=(d/'vendor')
             if not vendor.exists(): continue
-            v=vendor.read_text().strip()
+            try: v=vendor.read_text().strip()
+            except OSError: continue
             if v=='0x10de' and gpus: continue
             def read(f):
                 try: return int((d/f).read_text())
