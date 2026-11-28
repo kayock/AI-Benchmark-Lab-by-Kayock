@@ -171,7 +171,7 @@ def _queue(body:dict):
         for trial in range(trials*(3 if mode=='extended' else 1)):
             for case in suite: tasks.append(dict(endpoint=t['endpoint'],model=t['model'],case=case,settings=validate_settings({**settings,**t.get('settings',{})}),trial=trial,endpoint_fingerprint=fingerprint(get('endpoint',t['endpoint']))))
     if len(tasks)>20000: raise HTTPException(400,'Queue too large')
-    jid=str(uuid.uuid4()); job=dict(id=jid,status='queued',tasks=tasks,created=now(),version=VERSION,mode=mode,epoch=0); put('job',jid,job); WAKE.set(); return job
+    jid=str(uuid.uuid4()); job=dict(id=jid,status='queued',tasks=tasks,created=now(),version=VERSION,mode=mode,trials=trials,epoch=0); put('job',jid,job); WAKE.set(); return job
 @app.post('/api/optimization')
 def optimization(body:dict):
     ep=get('endpoint',body.get('endpoint')); model=body.get('model'); matrix=body.get('matrix'); base=body.get('settings',{})

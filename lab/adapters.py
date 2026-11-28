@@ -41,13 +41,16 @@ def prepare(ep,model,settings):
         if len(matches)!=1: raise ValueError('Model key/instance not uniquely found in LM Studio inventory')
         m=matches[0]; instances=m.get('loaded_instances',[]); matching=[i for i in instances if all(i.get('config',{}).get(k)==v for k,v in config.items()) and (model==m.get('key') or i.get('id')==model)]
         if not matching:
-            data=post(base,'/api/v1/models/load',{'model':m['key'],**config,'echo_load_config':True}); instance=data.get('instance_id') or data.get('model_instance_id'); evidence['created_instance']=instance; evidence['load_s']=data.get('load_time_seconds'); evidence['load_request_s']=time.perf_counter()-start
+            prior_ids={i.get('id') for entry in inventory.get('models',[]) for i in entry.get('loaded_instances',[])}
+            data=post(base,'/api/v1/models/load',{'model':m['key'],**config,'echo_load_config':True}); instance=data.get('instance_id') or data.get('model_instance_id'); evidence['load_s']=data.get('load_time_seconds'); evidence['load_request_s']=time.perf_counter()-start
             try:
-                if not instance: raise ValueError('LM Studio load did not return an instance ID')
-                inventory=fetch(base,'/api/v1/models'); matching=[i for m in inventory.get('models',[]) for i in m.get('loaded_instances',[]) if i.get('id')==instance and all(i.get('config',{}).get(k)==v for k,v in config.items())]
+                if not isinstance(instance,str) or not instance: raise ValueError('LM Studio load did not return an instance ID')
+                if instance in prior_ids: raise ValueError('LM Studio returned a pre-existing instance; refusing ownership')
+                evidence['created_instance']=instance
+                inventory=fetch(base,'/api/v1/models'); matching=[i for entry in inventory.get('models',[]) if entry.get('key')==m['key'] for i in entry.get('loaded_instances',[]) if i.get('id')==instance and all(i.get('config',{}).get(k)==v for k,v in config.items())]
                 if not matching: raise ValueError('LM Studio did not verify requested runtime configuration')
             except Exception:
-                if instance and not any(i.get('id')==instance for i in instances):
+                if evidence.get('created_instance') and instance not in prior_ids:
                     unload_owned_lm_instance(ep,instance,{instance})
                 raise
         if not matching: raise ValueError('LM Studio did not verify requested runtime configuration')
@@ -76,7 +79,11 @@ def prepare(ep,model,settings):
     elif backend=='ollama':
         # Options are sent in requests but only context can be checked via /api/ps on current supported versions.
         if set(requested)-{'context','num_gpu','num_thread','num_batch'}: raise ValueError('Unsupported Ollama controls')
-        matches=[m for m in fetch(ep,'/api/ps').get('models',[]) if model in (m.get('name'),m.get('model'))]
+        try: matches=[m for m in fetch(ep,'/api/ps').get('models',[]) if model in (m.get('name'),m.get('model'))]
+        except requests.HTTPError as exc:
+            if exc.response is None or exc.response.status_code not in (404,405) or settings.get('require_verified'): raise
+            evidence['legacy_residency']=True
+            return evidence
         context=settings.get('context',4096)
         if len(matches)!=1 or (matches[0].get('context_length') is not None and matches[0].get('context_length')!=context):
             started=time.perf_counter(); opts={'num_ctx':context,**{k:v for k,v in settings.items() if k in ('num_gpu','num_thread','num_batch')}}
@@ -91,7 +98,7 @@ def prepare(ep,model,settings):
 
 def after(ep,model,settings,evidence):
     if kind(ep)=='lmstudio' and not evidence.get('legacy_openai'):
-        inventory=fetch(root(ep),'/api/v1/models'); instances=[i for m in inventory.get('models',[]) for i in m.get('loaded_instances',[]) if i.get('id')==model]
+        inventory=fetch(root(ep),'/api/v1/models'); instances=[i for m in inventory.get('models',[]) if m.get('key')==evidence.get('model_key') for i in m.get('loaded_instances',[]) if i.get('id')==model]
         evidence['verified']=len(instances)==1 and instances[0].get('config',{})==evidence['applied']
     if kind(ep)=='ollama':
         try:
@@ -159,6 +166,7 @@ def lm_native_infer(ep,model,prompt,settings,cancel):
             if t=='model_load.end': load=d.get('load_time_seconds')
             if t=='chat.end':
                 stats=(d.get('result') or {}).get('stats',{}); ended=True
+    if cancel(): raise InterruptedError('Cancelled')
     if not ended or first is None: raise RuntimeError('Incomplete LM Studio stream')
     if instance!=model: raise RuntimeError('LM Studio returned unexpected model instance')
     return dict(response=''.join(text),ttft_s=first-start,total_s=time.perf_counter()-start,generation_tps=stats.get('tokens_per_second'),backend_ttft_s=stats.get('time_to_first_token_seconds'),prompt_tps=None,completion_tokens=stats.get('total_output_tokens'),prompt_tokens=stats.get('input_tokens'),load_s=load if load is not None else stats.get('model_load_time_seconds'),backend_stats=stats,finish_reason=None,usage={},tool_calls=[],reported_model=instance)
