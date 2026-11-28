@@ -149,6 +149,8 @@ def build_suite():
         ]
     ]
     for cat,level,prompt,answer in curated: add(cat,level,prompt,answer)
+    from .code_eval import coding_cases
+    for cat,prompt,answer,level in coding_cases(): add(cat,level,prompt,answer)
     return cases
 SUITE=build_suite()
 DIFFICULTY={fingerprint(list(c[:3])):c[3] for c in SUITE}
