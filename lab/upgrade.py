@@ -16,11 +16,12 @@ def kv_bytes(model, context, precision='f16'):
     typ=str(a.get('model_type',model.get('architecture',''))).lower()
     if any(x in typ for x in ('deepseek_v2','deepseek_v3','deepseek2','deepseek3','mamba','rwkv','jamba','qwen3_next','qwen3_5')) or a.get('kv_lora_rank') or a.get('layer_types') or a.get('sliding_window') and a.get('use_sliding_window',True): return None
     if not all(type(x) is int and 0<x<=2_000_000 for x in (layers,heads,kv,dim,context)) or precision not in PRECISION: return None
+    if kv>heads or heads%kv: return None
     vdim=a.get('value_head_dim') or dim
     if type(vdim) is not int or not 0<vdim<=2_000_000: return None
     return math.ceil(layers*kv*(dim+vdim)*context*PRECISION[precision])
 def hardware_key(h):
-    return fingerprint({'cpu':h.get('cpu'),'architecture':h.get('architecture'),'threads':h.get('threads'),'ram':h.get('ram_total'),'gpus':sorted([(g.get('id'),g.get('total_mib')) for g in h.get('gpus',[])],key=lambda x:str(x[0]))})
+    return fingerprint({'cpu':h.get('cpu'),'architecture':h.get('architecture'),'cores':h.get('cores'),'threads':h.get('threads'),'ram':h.get('ram_total'),'gpus':sorted([(g.get('id'),g.get('total_mib'),g.get('name'),g.get('memory_scope'),g.get('shared_memory')) for g in h.get('gpus',[])],key=lambda x:str(x[0]))})
 def layer_split_plan(weights, gpu_kv, layers, capacities):
     """Conservative equal-layer approximation, not an observed tensor allocation."""
     if type(layers) is not int or layers<=0: return None
@@ -111,7 +112,7 @@ def ranked_recommendations(models,h,runs,task,context,precision,placement,fallba
     from collections import defaultdict
     cohorts=defaultdict(list)
     for g in candidates: cohorts[g['cohort']].append(g)
-    common=max(cohorts.values(),key=lambda gs:(len({(g['endpoint'],g['model']) for g in gs}),min(g['scored'] for g in gs)),default=[])
+    common=max(cohorts.values(),key=lambda gs:(len({(g['endpoint'],g['model']) for g in gs}),min(g['scored'] for g in gs),gs[0]['cohort']),default=[])
 
     cats=TASK_CATEGORIES[task]; out=[]
     for m in models:
@@ -121,7 +122,7 @@ def ranked_recommendations(models,h,runs,task,context,precision,placement,fallba
         matched=sorted(tags & aliases.get(task,set())); evidence.extend('Source tag: '+t for t in matched)
         eligible=[g for g in common if recommendation_matches(m,g)]
         # A missing strong model digest is not proof of identity.
-        group=eligible[0] if eligible else None
+        group=max(eligible,key=lambda g:(g.get('scored',0),g.get('job',''))) if eligible else None
         selected=[v for k,v in group['categories'].items() if not cats or k in cats] if group else []
         count=sum(v['unique_scored_cases'] for v in selected)
         acc=sum(v['case_macro_accuracy']*v['unique_scored_cases'] for v in selected if v['case_macro_accuracy'] is not None)/count if count>=5 else None
@@ -145,10 +146,12 @@ def group_shards(repo,detail,config=None):
     for key,parts in groups.items():
         parts.sort(key=lambda x:x[1]); complete=len({p[2] for p in parts})==1 and [p[1] for p in parts]==list(range(1,parts[0][2]+1)); files=[]
         for f,_,_ in parts:
-            name=f['rfilename']; files.append({'name':name,'size':f.get('size'),'sha256':(f.get('lfs') or {}).get('sha256'),'download_url':f'https://huggingface.co/{repo}/resolve/{quote(revision,safe="")}/{quote(name,safe="/")}' if revision else None})
+            name=f['rfilename']; files.append({'name':name,'size':f.get('size'),'sha256':(f.get('lfs') if isinstance(f.get('lfs'),dict) else {}).get('sha256'),'download_url':f'https://huggingface.co/{repo}/resolve/{quote(revision,safe="")}/{quote(name,safe="/")}' if revision else None})
         q=filename_quantization(key)
         conf=config or detail.get('config') or {}; card=detail.get('cardData') or {}
-        result.append(dict(id='hf:'+repo+'/'+key,name=repo+'/'+key,source='huggingface',size=sum(f['size'] for f in files) if complete and all(isinstance(f['size'],int) for f in files) else None,parameters=(detail.get('safetensors') or {}).get('total'),architecture=conf.get('model_type'),architecture_config=conf,quantization=q,license=card.get('license'),tags=detail.get('tags',[]),url='https://huggingface.co/'+repo,download_url=files[0]['download_url'] if len(files)==1 else None,files=files,revision=revision,verified=now(),installed=False,sharded=parts[0][2]>1,incomplete_shards=not complete))
+        conf=conf if isinstance(conf,dict) else {}; card=card if isinstance(card,dict) else {}
+        tensors=detail.get('safetensors') or {}; tensors=tensors if isinstance(tensors,dict) else {}
+        result.append(dict(id='hf:'+repo+'/'+key,name=repo+'/'+key,source='huggingface',size=sum(f['size'] for f in files) if complete and all(type(f['size']) is int and 0<f['size']<=2**63-1 for f in files) else None,parameters=tensors.get('total'),architecture=conf.get('model_type'),architecture_config=conf,quantization=q,license=card.get('license'),tags=detail.get('tags',[]) if isinstance(detail.get('tags'),list) else [],url='https://huggingface.co/'+repo,download_url=files[0]['download_url'] if len(files)==1 else None,files=files,revision=revision,verified=now(),installed=False,sharded=parts[0][2]>1,incomplete_shards=not complete))
     return result
 
 def same_catalog_revision(a,b):

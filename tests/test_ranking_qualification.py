@@ -6,7 +6,7 @@ def fixture():
     cases=[next(c for c in CASES_V2 if c[0]==cat) for cat in ('math','coding','debugging','logic','instruction','context','tool_execution')]
     tasks=[{'endpoint':'e','model':'m','settings':{'context':4096},'case':c,'trial':0} for c in cases]
     job={'id':'j','status':'completed','mode':'quick','tasks':tasks}
-    runs=[{'id':'j:'+str(i),'status':'success','verification':'verified','hardware':{'gpus':[]},'runtime':{'applied':{'context':4096},'backend':'ollama'},'category':t['case'][0],'score':1,'backend_stats':{'cache_n':0},'model_revision_evidence':{'digest':'a'*64}} for i,t in enumerate(tasks)]
+    runs=[{'id':'j:'+str(i),'status':'success','verification':'verified','hardware':{'gpus':[]},'runtime':{'applied':{'context':4096},'backend':'ollama'},'category':t['case'][0],'score':1,'backend_stats':{'cache_n':0,'prompt_n':10},'model_revision_evidence':{'digest':'a'*64}} for i,t in enumerate(tasks)]
     for t,r in zip(tasks,runs):
         r.update(job=job['id'],endpoint=t['endpoint'],model=t['model'],settings=t['settings'],trial=t['trial'],prompt=t['case'][1],expected=t['case'][2],case_id=fingerprint(list(t['case'])),fingerprint=fingerprint(t))
     return job,runs
