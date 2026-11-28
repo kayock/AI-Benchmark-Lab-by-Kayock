@@ -17,18 +17,29 @@ def kv_bytes(model, context, precision='f16'):
     return math.ceil(layers*kv*(dim+vdim)*context*PRECISION[precision])
 def hardware_key(h):
     return fingerprint({'cpu':h.get('cpu'),'architecture':h.get('architecture'),'threads':h.get('threads'),'ram':h.get('ram_total'),'gpus':[(g.get('id'),g.get('total_mib')) for g in h.get('gpus',[])]})
+def layer_split_plan(weights, gpu_kv, layers, capacities):
+    """Conservative equal-layer approximation, not an observed tensor allocation."""
+    if type(layers) is not int or layers<=0: return None
+    per_layer=math.ceil(weights/layers)+math.ceil(gpu_kv/layers)
+    remaining=layers
+    allocation=[0]*len(capacities)
+    for i in sorted(range(len(capacities)),key=lambda i:capacities[i],reverse=True):
+        count=min(remaining,capacities[i]//per_layer)
+        allocation[i]=count*per_layer
+        remaining-=count
+    return allocation if remaining==0 else None
+
 def estimate(m,h,context=4096,precision='f16',placement='gpu',fallback=None):
     kv=kv_bytes(m,context,precision); source='architecture estimate' if kv is not None else 'manual assumption' if fallback is not None else 'unknown'; kv=kv if kv is not None else fallback
-    size=m.get('size'); free=[int(g['free_mib']*2**20) for g in h['gpus'] if g.get('free_mib') is not None]; ram=h['ram_free']; reserve=512*2**20
-    need=None; label='Compatibility unknown'; plan=[]
+    size=m.get('size'); devices=[g for g in h['gpus'] if g.get('free_mib') is not None and not g.get('shared_memory') and not g.get('integrated')]; free=[max(0,int(g['free_mib']*2**20)) for g in devices]; ram=h['ram_free']; reserve=512*2**20
+    need=None; label='Compatibility unknown'; plan=[]; split=None; cfg=m.get('architecture_config') or {}; cfg=cfg.get('text_config',cfg)
     if isinstance(size,(int,float)) and size>0 and kv is not None and not m.get('incomplete_shards') and not (m.get('sharded') and not m.get('files')):
         weights=math.ceil(size*1.1); gpu_kv=kv if placement=='gpu' else 0; cpu_kv=kv-gpu_kv; need=weights+kv+reserve
         capacities=[max(0,x-reserve) for x in free]; required=weights+gpu_kv
         if ram>=cpu_kv+reserve and any(x>=required for x in capacities): label='Full GPU compatible'; plan=[required if i==next(j for j,x in enumerate(capacities) if x>=required) else 0 for i in range(len(free))]
-        elif ram>=cpu_kv+reserve and len(capacities)>1 and sum(capacities)>=required: label='Multi-GPU compatible'; left=required
-        else: left=None
-        if label=='Multi-GPU compatible':
-            for x in capacities: n=min(x,left); plan.append(n); left-=n
+        elif ram>=cpu_kv+reserve and len(capacities)>1:
+            split=layer_split_plan(weights,gpu_kv,cfg.get('num_hidden_layers'),capacities)
+            if split is not None: label='Multi-GPU compatible'; plan=split
         if label=='Compatibility unknown':
             if ram>=need and (not capacities or not sum(capacities)): label='CPU compatible'
             elif capacities and ram>=cpu_kv+reserve and sum(capacities)>=gpu_kv and sum(capacities)+ram-cpu_kv-reserve>=required: label='Hybrid CPU/GPU compatible'
@@ -36,7 +47,7 @@ def estimate(m,h,context=4096,precision='f16',placement='gpu',fallback=None):
             elif not any(g.get('free_mib') is None for g in h['gpus']): label='Insufficient resources'
     cfg=m.get('architecture_config') or {}; cfg=cfg.get('text_config',cfg); max_ctx=m.get('max_context') or cfg.get('max_position_embeddings')
     if isinstance(max_ctx,int) and context>max_ctx: label='Insufficient resources'; plan=[]
-    return dict(model=m,classification=label,estimated_bytes=need,context=context,evidence={'weight_bytes':size,'kv_bytes':kv,'kv_source':source,'precision':precision,'placement':placement,'per_gpu_free_bytes':free,'per_gpu_estimated_allocation':plan,'ram_free_bytes':ram,'reserve_per_device':reserve,'model_max_context':max_ctx},note='Estimate only; tensor granularity, runtime support, scratch buffers and remote hardware are not verified.')
+    return dict(model=m,classification=label,estimated_bytes=need,context=context,evidence={'weight_bytes':size,'kv_bytes':kv,'kv_source':source,'precision':precision,'placement':placement,'per_gpu_free_bytes':free,'per_gpu_ids':[g.get('id') for g in devices],'allocation_method':'equal-layer approximation' if split is not None else 'single-device or unverified hybrid estimate','per_gpu_estimated_allocation':plan,'ram_free_bytes':ram,'reserve_per_device':reserve,'model_max_context':max_ctx},note='Estimate only; equal-layer estimates do not establish exact tensor placement, runtime support, scratch buffers or remote hardware capacity; explicitly shared-memory devices are excluded from dedicated VRAM totals.')
 def ranked_recommendations(models,h,runs,task,context,precision,placement,fallback,jobs=None):
     from .rankings import leaderboard_data
     groups=leaderboard_data(jobs or [],runs) if jobs else []
