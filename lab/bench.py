@@ -168,7 +168,7 @@ def run_queue(stop_worker=None):
                     if previous:
                         previous['id']=rid+':attempt:'+str(uuid.uuid4()); put('attempt',previous['id'],previous)
                     ep=get('endpoint',task['endpoint']); case=tuple(task['case']); samples=[]; stop=threading.Event(); th=None
-                    record=dict(id=rid,job=jid,model=task['model'],endpoint=task['endpoint'],category=case[0],prompt=case[1],expected=case[2],settings=task['settings'],timestamp=now(),fingerprint=fingerprint(task),hardware=hardware(),trial=task.get('trial',0),case_id=fingerprint(list(case)),difficulty=DIFFICULTY.get(fingerprint(list(case)),'legacy/custom'),verification='incomplete',version='0.2.1')
+                    record=dict(id=rid,job=jid,model=task['model'],endpoint=task['endpoint'],category=case[0],prompt=case[1],expected=case[2],settings=task['settings'],timestamp=now(),fingerprint=fingerprint(task),hardware=hardware(),trial=task.get('trial',0),case_id=fingerprint(list(case)),difficulty=DIFFICULTY.get(fingerprint(list(case)),'legacy/custom'),verification='incomplete',version='0.2.2')
                     try:
                         if not ep: raise ValueError('Endpoint missing')
                         if task.get('endpoint_fingerprint') and fingerprint(ep)!=task['endpoint_fingerprint']: raise ValueError('Endpoint changed since queue creation; submit a new job')
@@ -183,13 +183,13 @@ def run_queue(stop_worker=None):
                             record.update(infer(ep,evidence['model'],case[1],effective_settings,cancelled)); record['score'],record['scoring']=score(case,record['response'])
                         record['runtime']=after(ep,evidence['model'],task['settings'],evidence)
                         record['endpoint_url']=ep['url']
-                        record['measurement_scope']='inference request; runtime setup load reported separately'
+                        record['measurement_scope']='complete tool interaction; runtime setup load reported separately' if case[0]=='tool_execution' else 'inference request; runtime setup load reported separately'
                         record['protocol']='lmstudio-native-v1' if kind(ep)=='lmstudio' and not evidence.get('legacy_openai') and case[0]!='tool_execution' and 'seed' not in task['settings'] else 'ollama-chat' if kind(ep)=='ollama' else 'openai-chat'
                         if any(m is not None and m not in (task['model'],evidence['model']) for m in [record.get('reported_model')]+[t.get('reported_model') for t in record.get('turn_metrics',[])]): evidence['verified']=False
                         record['model_revision_evidence']={'model_path':evidence.get('model_path'),'digest':evidence.get('readback',{}).get('digest'),'variant':evidence.get('variant'),'size':evidence.get('model_size'),'build_info':evidence.get('build_info')}
                         record['model_identity']=get('model',ep['id']+':'+task['model']) or {}
                         if cancelled(): raise InterruptedError()
-                        record['status']='success'; record['verification']='verified' if evidence['verified'] and urlparse(ep['url']).hostname in ('localhost','127.0.0.1','::1') and record.get('finish_reason') not in ('length','max_tokens') and (record.get('completion_tokens') is None or record['completion_tokens'] < task['settings'].get('max_tokens',256)) else 'incomplete'
+                        record['status']='success'; record['verification']='verified' if evidence['verified'] and urlparse(ep['url']).hostname in ('localhost','127.0.0.1','::1') and record.get('finish_reason') not in ('length','max_tokens') and all(t.get('finish_reason') not in ('length','max_tokens') and (t.get('completion_tokens') is None or t['completion_tokens'] < task['settings'].get('max_tokens',256)) for t in (record.get('turn_metrics') or [record])) else 'incomplete'
                     except InterruptedError:
                         record.update(id=rid+':attempt:'+str(uuid.uuid4()),status='interrupted',verification='incomplete',error='Paused, cancelled or application stopped; retry on resume',score=None)
                         put('attempt',record['id'],record); break
