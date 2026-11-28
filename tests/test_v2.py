@@ -179,8 +179,10 @@ def wait_until(fn,timeout=8):
     raise AssertionError('Timed out')
 
 @pytest.fixture
-def fake_http():
+def fake_http(monkeypatch):
     """Real HTTP transport, fixture inference only. No data leaves localhost."""
+    # Queue timing must not depend on runner-specific PowerShell/driver discovery.
+    monkeypatch.setattr(bench, "hardware", lambda: {**H, "cpu_percent": 0, "gpus": []})
     state={'active':0,'max_active':0,'requests':0,'lock':threading.Lock(),'hold':threading.Event(),'entered':threading.Event()}; state['hold'].set()
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*a): pass
@@ -188,6 +190,7 @@ def fake_http():
             b=json.dumps(data).encode(); self.send_response(200); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b)
         def do_GET(self):
             if self.path=='/api/ps': self.reply({'models':[{'name':'fixture','context_length':4096,'digest':'a'*64}]})
+            elif self.path=='/api/version': self.reply({'version':'0.6.0'})
             elif self.path=='/api/tags': self.reply({'models':[{'name':'fixture','digest':'a'*64,'size':1000,'details':{'family':'llama'}}]})
             else: self.send_error(404)
         def do_POST(self):
