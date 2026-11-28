@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.3 — third-audit remediation
+
+- Close SQLite connections explicitly, serialize revision-bound catalog updates, preserve verified metadata and download evidence, and reject stale concurrent updates.
+- Harden partial-file opening and publication identity checks; use consistent native Windows file identity for model hashing and partial downloads.
+- Bound backend and Hugging Face metadata JSON responses, restrict metadata redirects, reject duplicate keys and nonfinite numbers, validate immutable catalog revisions.
+- Improve GPU discovery resilience and conservatively exclude ambiguous shared-memory capacity; validate GGUF scalar and architecture metadata.
+- Match active managed-model recommendations by verified content hash, digest scheme, exact runtime model and endpoint.
+- Require explicit Ollama pull success, bounded events, terminal error reporting and frontend validation.
+- Add regression tests across Windows and Linux. Pre-release baseline 1fae28f passed all eleven CI jobs (46196614652); the release commit must pass its own workflow.
+- Live inference, physical hardware and exhaustive historical parity remain unqualified.
+
 ## 0.8.2 — second audit remediation
 
 - Protect managed loopback transport and streaming event size, timing and terminal handling; preserve ordinary legacy Ollama compatibility.

@@ -1,4 +1,4 @@
-# AI Benchmark Lab 0.8.2 — qualification report
+# AI Benchmark Lab 0.8.3 — qualification report
 
 **Engineering preview; not fully hardware-qualified.** GitHub main is authoritative. The version number distinguishes this integrated development release from historical archive 0.7.0. Historical feature adaptations are not a byte-for-byte merge.
 
@@ -42,3 +42,11 @@ Pre-release baseline 1f1394c219c85472f68797107e453e5b480e9a8d, workflow https://
 Repairs cover managed endpoint isolation, bounded streaming and terminal events, LM Studio ownership and queue cleanup, legacy Ollama compatibility, multi-turn cache evidence, complete trial coverage, optimization cohorts, stable dashboard selection and asynchronous refreshes, persistent process identity, bounded logs, GGUF content hashes and incomplete hardware sample isolation.
 
 Known limitations: managed abandoned-process detection does not automatically terminate prior processes and cannot eliminate the brief crash window between process launch and persistence. File stamps do not prove immutability against a hostile local writer. Hashing warms the filesystem cache and is outside server startup timing. Remote or externally managed models lacking trustworthy content identity are not qualified rankings; some observations may only appear in history. Cancellation during blocked network reads remains subject to existing timeouts; browser pull cancellation does not guarantee backend termination. Real runtime interoperability, live catalog/download compatibility, exact historical archive parity, and independent hardware and security qualification remain open. No context limits, configured inference timeouts, credentials or user installations are changed.
+
+## 0.8.3 third-audit qualification
+
+Verified preceding development baseline: 1fae28f0fbf16452f686e8a773012e980cd66d23, https://github.com/kayock/AI-Benchmark-Lab-by-Kayock/actions/runs/46196614652. All eleven workflow jobs successful. The publication step on that baseline preserved the existing v0.8.2 release rather than replacing its assets. The v0.8.3 release commit independently runs the full matrix, browser, installer and package checks before publication.
+
+Third-audit repairs cover SQLite lifetime and atomic catalog updates, bounded external metadata reads and trusted redirects, partial download descriptor and publication identity, Windows native file identity, defensive hardware and GGUF metadata handling, conservative shared-memory classification, active managed model recommendation identity, and explicit Ollama pull terminal outcomes. Existing download progress throttling was confirmed in source.
+
+Limitations: local hostile filesystem writers can still race path operations; Windows native handle checks improve consistency but are not an exhaustive filesystem security boundary. Metadata byte limits do not establish a global wall-clock deadline for all remote operations. Shared-memory identification is heuristic, and unknown GPU capacity is not measured. Managed recommendation identity is limited to the active verified server; offline models do not inherit performance automatically. Browser disconnect does not guarantee backend pull termination. No actual model inference, physical GPU validation, exhaustive historical archive parity or comprehensive security certification is established by these CI fixtures. Source publication does not change any local installation, credentials, context limits or inference timeouts.

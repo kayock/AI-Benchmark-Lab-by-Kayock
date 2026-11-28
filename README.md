@@ -1,4 +1,4 @@
-# AI Benchmark Lab 0.8.2
+# AI Benchmark Lab 0.8.3
 
 Local-first, MIT-licensed engineering preview for evaluating installed language models. The GitHub main branch is the authoritative development source; this is an in-place evolution of the original application. The SQLite storage format, default location, local web interface, original routes, six original tests and installation/startup scripts are retained. No model, benchmark result, private configuration or credential is distributed in this archive.
 
@@ -120,3 +120,7 @@ Version 0.8.1 is the audit-hardened unified engineering preview, integrating the
 ## 0.8.1 hardening
 
 Backend requests reject redirects, managed loopback traffic bypasses proxy environment settings and verifies the owned listening socket before requests, and remote GGUF inspection uses the model-download redirect allowlist. Model pulls/deletions and endpoint edits are excluded during active benchmark work. Streamed model identities, tool-call limits, finite JSON and terminal events are checked. Interrupted verified hardlink publication is recoverable; launcher stop requests require matching process creation identity. Rankings with incomplete evidence remain visible as observational results. This does not constitute a comprehensive security assessment or real-runtime certification.
+
+## Third-audit safeguards (0.8.3)
+
+Backend and Hugging Face JSON reads are bounded to 8 MiB of decompressed content; duplicate keys and nonfinite values are rejected. Hugging Face metadata redirects are restricted to trusted download hosts. Model downloads validate partial-file descriptors and verify published file identity; Windows uses native handle metadata consistently. Catalog refreshes preserve evidence only for matching immutable revisions and file manifests. Potentially shared AMD memory is excluded conservatively from dedicated VRAM totals, rather than asserting an integrated GPU classification. Active owned managed GGUF models can participate in digest-matched recommendations after live identity checks. Ollama pulls require an explicit backend success event; the browser displays a failure if the stream lacks a confirmed terminal outcome. Disconnecting the browser does not guarantee cancellation on the backend. These safeguards do not replace physical runtime and hardware qualification.
