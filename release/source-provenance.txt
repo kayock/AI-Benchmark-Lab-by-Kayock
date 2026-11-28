@@ -1,0 +1,3 @@
+Input: AI-Benchmark-Lab-0.1.0.zip
+SHA256: 6c32091ea6df3536041b6445094de21fdbb85340a2795b3b041551077295549c
+Original tests retained byte-for-byte.

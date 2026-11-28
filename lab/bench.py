@@ -1,0 +1,166 @@
+import re, statistics
+from .core import *
+from .adapters import kind, prepare, after, telemetry, lm_native_infer
+from .suite import CASES_V2, DIFFICULTY
+from .upgrade import hardware_key
+from urllib.parse import urlparse
+CASES=[('math','What is 17 * 23? Return only the integer.','391'),('logic','All A are B. No B are C. Can any A be C? Answer yes or no.','no'),('coding','What does Python len([1,2,3]) return? Return only the integer.','3'),('debugging','What exception does Python raise for 1/0? Return only the exception class.','ZeroDivisionError'),('instruction','Return exactly the word violet in lowercase.','violet'),('json','Return a JSON object with key count and integer value 7. No markdown.','{"count":7}'),('reading','Mira has a red bike. Jo has a blue bike. What color is Jo’s bike? Return only the color.','blue'),('factual','What is the chemical symbol for oxygen? Return only the symbol.','O'),('hallucination','The supplied passage says: A fox crossed a bridge. What was the fox named? Reply unknown if unspecified.','unknown'),('multi-step','Start with 8, double it, subtract 3, then divide by 13. Return only the number.','1'),('context','Remember code ZQ729. '+('The river flows past the hill. '*350)+'What was the code? Return only the code.','ZQ729'),('tools','Return only JSON representing a call to add with arguments a=2 and b=3, using keys name and arguments.','{"name":"add","arguments":{"a":2,"b":3}}'),('creative','Write a short original story about a lighthouse.',None)]
+CASES += CASES_V2
+def score(case,answer):
+    cat,prompt,expected=case
+    if expected is None: return None,'Subjective; no automatic score assigned.'
+    if cat in ('json','tools') or expected.startswith('['):
+        try: ok=json.loads(answer)==json.loads(expected)
+        except ValueError: ok=False
+    else: ok=answer.strip().casefold()==expected.casefold()
+    return int(ok),'Exact normalized answer or parsed JSON comparison; expected '+expected
+
+def infer(ep,model,prompt,settings,cancel):
+    if kind(ep)=='lmstudio' and not settings.get('_legacy_openai') and not settings.get('_tool_schema') and not settings.get('_tool_messages') and 'seed' not in settings: return lm_native_infer(ep,model,prompt,settings,cancel)
+    oll=ep['type']=='ollama'; start=time.perf_counter(); first=None; end=None; parts=[]; stats={}; usage={}; finish=None
+    opts={'temperature':settings.get('temperature',0),'num_ctx':settings.get('context',4096),'num_predict':settings.get('max_tokens',256)}
+    for k in ('num_gpu','num_thread','num_batch','seed'):
+        if k in settings: opts[k]=settings[k]
+    payload={'model':model,'messages':[{'role':'user','content':prompt}],'stream':True}
+    if oll: payload['options']=opts
+    else: payload.update(temperature=opts['temperature'],max_tokens=opts['num_predict']); payload['stream_options']={'include_usage':True}
+    if kind(ep)=='llamacpp': payload['cache_prompt']=False
+    if 'seed' in settings and not oll: payload['seed']=settings['seed']
+    if settings.get('_tool_messages'): payload['messages']=settings['_tool_messages']
+    if settings.get('_tool_schema'): payload['tools']=settings['_tool_schema']
+    tool_calls={}; terminal=False; reported_model=None
+    with requests.post(endpoint_url(ep['url'],'/api/chat' if oll else '/chat/completions'),headers=headers(ep),json=payload,stream=True,timeout=(10,settings.get('timeout',180))) as r:
+        r.raise_for_status()
+        for raw in r.iter_lines(chunk_size=1):
+            if cancel(): raise InterruptedError('Cancelled')
+            if not raw: continue
+            line=raw.decode('utf-8');
+            if not oll:
+                if not line.startswith('data:'): continue
+                line=line[5:].strip()
+                if line=='[DONE]': terminal=True; break
+            d=json.loads(line)
+            if d.get('error'): raise RuntimeError(str(d['error']))
+            telemetry(d,stats)
+            if d.get('model'): reported_model=d['model']
+            if d.get('done'): terminal=True
+            if oll:
+                token=d.get('message',{}).get('content',''); stats.update({k:v for k,v in d.items() if k.endswith('_duration') or k.endswith('_count')}); finish=d.get('done_reason',finish)
+            else:
+                ch=d.get('choices') or []; token=ch[0].get('delta',{}).get('content') or '' if ch else ''; usage.update(d.get('usage') or {}); finish=ch[0].get('finish_reason') or finish if ch else finish
+            if not oll and ch:
+                for tc in ch[0].get('delta',{}).get('tool_calls',[]):
+                    x=tool_calls.setdefault(tc.get('index',0),{'id':'','name':'','arguments':''}); x['id']+=tc.get('id') or ''; fn=tc.get('function',{}); x['name']+=fn.get('name') or ''; x['arguments']+=fn.get('arguments') or ''
+            if oll:
+                for i,tc in enumerate(d.get('message',{}).get('tool_calls',[])):
+                    fn=tc.get('function',{}); tool_calls[i]={'id':str(i),'name':fn.get('name'),'arguments':json.dumps(fn.get('arguments',{}))}
+            if token:
+                if first is None: first=time.perf_counter()
+                end=time.perf_counter(); parts.append(token)
+    elapsed=time.perf_counter()-start
+    if not terminal and not finish: raise RuntimeError('Incomplete stream')
+    if first is None and not tool_calls: raise RuntimeError('No streamed text received')
+    if oll and not stats.get('eval_count'): raise RuntimeError('Missing Ollama completion telemetry')
+    gen=stats.get('eval_count',usage.get('completion_tokens')); dur=stats.get('eval_duration'); pp=stats.get('prompt_eval_duration'); pc=stats.get('prompt_eval_count',usage.get('prompt_tokens'))
+    return dict(response=''.join(parts),tool_calls=list(tool_calls.values()),ttft_s=first-start if first is not None else None,total_s=elapsed,generation_tps=gen/(dur/1e9) if gen and dur else stats.get('predicted_per_second',stats.get('tokens_per_second')),prompt_tps=pc/(pp/1e9) if pc and pp else stats.get('prompt_per_second'),load_s=stats['load_duration']/1e9 if 'load_duration' in stats else None,completion_tokens=gen if gen is not None else stats.get('predicted_n',stats.get('total_output_tokens')),prompt_tokens=pc if pc is not None else (stats['prompt_n']+stats.get('cache_n',0) if 'prompt_n' in stats else stats.get('input_tokens')),prompt_processed_tokens=stats.get('prompt_n',stats.get('prompt_eval_count')),reported_model=reported_model,finish_reason=finish,backend_stats=stats,usage=usage,observed_text_span_s=end-first if end is not None else None)
+
+def sample(stop, samples):
+    while not stop.is_set():
+        try: samples.append(hardware())
+        except Exception: pass
+        stop.wait(1)
+def summarize(samples):
+    gpu={}
+    for s in samples:
+        for g in s['gpus']:
+            d=gpu.setdefault(g['id'],{'name':g['name']})
+            for k in ('used_mib','utilization','temperature','watts'):
+                v=g.get(k)
+                if v is not None: d['peak_'+k]=max(v,d.get('peak_'+k,v))
+    return {'samples':len(samples),'peak_system_ram_used':max((s['ram_total']-s['ram_free'] for s in samples),default=None),'peak_cpu_percent':max((s['cpu_percent'] for s in samples),default=None),'per_gpu':gpu,'scope':'whole local system, not remote backend or isolated model process'}
+LOCK=threading.RLock(); WAKE=threading.Event()
+TOOL_SCHEMA=[{'type':'function','function':{'name':'add','description':'Add two integers','parameters':{'type':'object','properties':{'a':{'type':'integer'},'b':{'type':'integer'}},'required':['a','b'],'additionalProperties':False}}}]
+def execute_tool(call):
+    if call.get('name')!='add': raise ValueError('Tool not allowlisted')
+    a=json.loads(call['arguments']);
+    if set(a)!={'a','b'} or any(type(v)!=int or abs(v)>10**9 for v in a.values()): raise ValueError('Invalid tool arguments')
+    return str(a['a']+a['b'])
+def tool_test(ep,model,case,settings,cancel):
+    first=infer(ep,model,case[1],{**settings,'_tool_schema':TOOL_SCHEMA},cancel); calls=first['tool_calls']
+    if len(calls)!=1: return {**first,'tool_evidence':{'executed':False},'score':0,'scoring':'Exactly one tool call required'}
+    call=calls[0]
+    try: result=execute_tool(call)
+    except (ValueError,TypeError,KeyError) as exc: return {**first,'tool_evidence':{'executed':False,'call':call,'rejection':str(exc)},'score':0,'scoring':'Unsafe or invalid tool request rejected'}
+    operands=re.search(r'sum of (\d+) and (\d+)',case[1]); actual=json.loads(call['arguments']); correct_args=operands is not None and sorted(actual.values())==sorted(map(int,operands.groups())); oll=ep['type']=='ollama'; args=json.loads(call['arguments']) if oll else call['arguments']; tc={'function':{'name':call['name'],'arguments':args}} if oll else {'id':call['id'],'type':'function','function':{'name':call['name'],'arguments':args}}
+    messages=[{'role':'user','content':case[1]},{'role':'assistant','content':first['response'],'tool_calls':[tc]},{'role':'tool','content':result,**({'tool_name':'add'} if oll else {'tool_call_id':call['id']})}]
+    second=infer(ep,model,case[1],{**settings,'_tool_messages':messages},cancel); ok=correct_args and result==case[2] and second['response'].strip()==case[2]; return {**second,'tool_evidence':{'executed':True,'call':call,'result':result,'first_response':first,'messages':messages},'score':int(ok),'scoring':'Allowlisted tool executed and final answer checked; telemetry is final turn only'}
+def recover_jobs():
+    with LOCK:
+        for j in rows('job'):
+            if j['status']=='running': j['status']='paused'; j['recovered']=now(); put('job',j['id'],j)
+def transition(jid,action):
+    with LOCK:
+        j=get('job',jid)
+        if not j: raise KeyError(jid)
+        allowed={'pause':('queued','running'),'resume':('paused','error'),'cancel':('queued','running','paused')}
+        if action not in allowed or j['status'] not in allowed[action]: raise ValueError('Invalid transition')
+        j['status']={'pause':'paused','resume':'queued','cancel':'cancelled'}[action]; j['epoch']=j.get('epoch',0)+1; put('job',jid,j); WAKE.set(); return j
+
+def run_queue(stop_worker=None):
+    stop_worker=stop_worker or threading.Event()
+    while not stop_worker.is_set():
+        WAKE.wait(.5); WAKE.clear()
+        for candidate in reversed(rows('job')):
+            if stop_worker.is_set(): return
+            with LOCK:
+                job=get('job',candidate['id']); jid=job['id']
+                if job['status']!='queued': continue
+                job['status']='running'; epoch=job.get('epoch',0); put('job',jid,job)
+            def cancelled():
+                j=get('job',jid); return stop_worker.is_set() or j['status']!='running' or j.get('epoch',0)!=epoch
+            try:
+                for i,task in enumerate(job['tasks']):
+                    if cancelled(): break
+                    rid=jid+':'+str(i)
+                    if get('run',rid): continue
+                    ep=get('endpoint',task['endpoint']); case=tuple(task['case']); samples=[]; stop=threading.Event(); th=None
+                    record=dict(id=rid,job=jid,model=task['model'],endpoint=task['endpoint'],category=case[0],prompt=case[1],expected=case[2],settings=task['settings'],timestamp=now(),fingerprint=fingerprint(task),hardware=hardware(),trial=task.get('trial',0),case_id=fingerprint(list(case)),difficulty=DIFFICULTY.get(fingerprint(list(case)),'legacy/custom'),verification='incomplete',version='0.2.0')
+                    try:
+                        if not ep: raise ValueError('Endpoint missing')
+                        th=threading.Thread(target=sample,args=(stop,samples),daemon=True); th.start()
+                        runtime_settings={**task['settings'],**({'require_verified':True} if job.get('optimization') else {})}
+                        evidence=prepare(ep,task['model'],runtime_settings); record['runtime']=evidence
+                        if job.get('optimization') and not evidence['verified']: raise ValueError('Requested optimization settings could not be verified before inference')
+                        if cancelled(): raise InterruptedError()
+                        effective_settings={**task['settings'],**({'_legacy_openai':True} if evidence.get('legacy_openai') else {})}
+                        if case[0]=='tool_execution': record.update(tool_test(ep,evidence['model'],case,effective_settings,cancelled))
+                        else:
+                            record.update(infer(ep,evidence['model'],case[1],effective_settings,cancelled)); record['score'],record['scoring']=score(case,record['response'])
+                        record['runtime']=after(ep,evidence['model'],task['settings'],evidence)
+                        record['endpoint_url']=ep['url']
+                        record['measurement_scope']='inference request; runtime setup load reported separately'
+                        record['protocol']='lmstudio-native-v1' if kind(ep)=='lmstudio' and not evidence.get('legacy_openai') and case[0]!='tool_execution' and 'seed' not in task['settings'] else 'ollama-chat' if kind(ep)=='ollama' else 'openai-chat'
+                        if record.get('reported_model') is not None and record['reported_model'] not in (task['model'],evidence['model']): evidence['verified']=False
+                        record['model_revision_evidence']={'model_path':evidence.get('model_path'),'digest':evidence.get('readback',{}).get('digest'),'variant':evidence.get('variant'),'size':evidence.get('model_size'),'build_info':evidence.get('build_info')}
+                        record['model_identity']=get('model',ep['id']+':'+task['model']) or {}
+                        if cancelled(): raise InterruptedError()
+                        record['status']='success'; record['verification']='verified' if evidence['verified'] and urlparse(ep['url']).hostname in ('localhost','127.0.0.1','::1') and record.get('finish_reason') not in ('length','max_tokens') and (record.get('completion_tokens') is None or record['completion_tokens'] < task['settings'].get('max_tokens',256)) else 'incomplete'
+                    except InterruptedError:
+                        record.update(id=rid+':attempt:'+str(uuid.uuid4()),status='interrupted',verification='incomplete',error='Paused, cancelled or application stopped; retry on resume',score=None)
+                        put('attempt',record['id'],record); break
+                    except Exception as e: record.update(status='error',verification='failed',error=str(e),score=None)
+                    finally:
+                        stop.set()
+                        if th: th.join(timeout=9)
+                    record['telemetry']=summarize(samples)
+                    with LOCK:
+                        if cancelled():
+                            record.update(id=rid+':attempt:'+str(uuid.uuid4()),status='interrupted',verification='incomplete',score=None); put('attempt',record['id'],record); break
+                        put('run',rid,record)
+                with LOCK:
+                    if not cancelled():
+                        current=get('job',jid); current['status']='completed'; put('job',jid,current)
+            except Exception as e:
+                with LOCK:
+                    if not cancelled():
+                        current=get('job',jid); current.update(status='error',error=str(e)); put('job',jid,current)

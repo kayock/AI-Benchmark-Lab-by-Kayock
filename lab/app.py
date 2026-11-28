@@ -1,0 +1,141 @@
+from contextlib import asynccontextmanager
+from urllib.parse import urlparse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
+from .core import *
+from .bench import *
+from .upgrade import ranked_recommendations, discover_v2, TASK_CATEGORIES, PRECISION, enrich_model
+from .rankings import leaderboard_data, csv_runs
+from .adapters import inventory_v2, kind
+from itertools import product
+from fastapi.responses import Response
+from .process_lock import data_lock
+@asynccontextmanager
+async def lifespan(app):
+    with data_lock():
+        init()
+        recover_jobs()
+        if not rows('endpoint'):
+            for i,t,u in [('ollama','ollama','http://127.0.0.1:11434'),('lmstudio','openai','http://127.0.0.1:1234/v1'),('llamacpp','openai','http://127.0.0.1:8080/v1')]: put('endpoint',i,dict(id=i,type=t,url=u))
+        stop_worker=threading.Event(); worker=threading.Thread(target=run_queue,args=(stop_worker,),daemon=True); worker.start()
+        try: yield
+        finally:
+            stop_worker.set(); WAKE.set(); worker.join(timeout=2)
+            recover_jobs()
+app=FastAPI(title='AI Benchmark Lab',version='0.2.0',lifespan=lifespan)
+@app.middleware('http')
+async def local_guard(request:Request,call_next):
+    host=request.headers.get('host','').split(':')[0]
+    if host not in ('localhost','127.0.0.1'): return JSONResponse({'detail':'Local host required'},403)
+    if request.method not in ('GET','HEAD'):
+        origin=request.headers.get('origin')
+        if origin and urlparse(origin).netloc!=request.headers.get('host'): return JSONResponse({'detail':'Origin mismatch'},403)
+    return await call_next(request)
+@app.exception_handler(requests.RequestException)
+async def network_error(request,exc): return JSONResponse({'detail':str(exc)},502)
+@app.get('/')
+def index(): return FileResponse(Path(__file__).resolve().parent.parent/'static/index.html')
+@app.get('/api/hardware')
+def hw():
+    h=hardware(); put('hardware',fingerprint({'cpu':h['cpu'],'gpus':[g['id'] for g in h['gpus']]}),h); return h
+@app.get('/api/endpoints')
+def endpoints(): return rows('endpoint')
+@app.post('/api/endpoints')
+def add_endpoint(body:dict):
+    u=urlparse(body.get('url','')); t=body.get('type'); i=body.get('id')
+    if u.scheme not in ('http','https') or not u.hostname or u.username or u.password or u.query or u.fragment or t not in ('ollama','openai','lmstudio','llamacpp') or not i: raise HTTPException(400,'Invalid endpoint')
+    ep=dict(id=str(i),type='openai' if t in ('lmstudio','llamacpp') else t,url=body['url'],key_env=body.get('key_env','LAB_UNUSED_KEY')); ep['backend']=t if t!='openai' else body.get('backend',{'lmstudio':'lmstudio','llamacpp':'llamacpp'}.get(i,'openai'));
+    if ep['backend'] not in ('ollama','openai','lmstudio','llamacpp'): raise HTTPException(400,'Invalid backend adapter')
+    put('endpoint',i,ep); return ep
+@app.post('/api/installed/{id}')
+def scan(id:str):
+    ep=get('endpoint',id)
+    if not ep: raise HTTPException(404,'Endpoint not found')
+    return inventory_v2(ep)
+@app.get('/api/discover')
+def search(q:str): return discover_v2(q)
+@app.post('/api/model-metadata')
+def model_metadata(body:dict):
+    m=get('model',body.get('id'))
+    if not m: raise HTTPException(404,'Unknown catalog entry')
+    try: return enrich_model(m)
+    except ValueError as e: raise HTTPException(400,str(e))
+@app.get('/api/models')
+def models(): return rows('model')
+@app.get('/api/recommend')
+def recommendations(context:int=4096,kv_mib:int|None=None,workload:str='conversation',precision:str='f16',placement:str='gpu'):
+    if not 1<=context<=2000000 or (kv_mib is not None and kv_mib<0) or workload not in TASK_CATEGORIES or precision not in PRECISION or placement not in ('cpu','gpu'): raise HTTPException(400,'Invalid recommendation options')
+    return ranked_recommendations(rows('model'),hardware(),rows('run'),workload,context,precision,placement,kv_mib*2**20 if kv_mib is not None else None)
+@app.get('/api/cases')
+def cases(): return CASES
+def validate_settings(s):
+    allowed={'temperature','context','max_tokens','timeout','seed','num_gpu','num_thread','num_batch','flash_attention','eval_batch_size','offload_kv_cache_to_gpu','kv_precision','kv_placement','tensor_split','gpu_offload'}
+    if not isinstance(s,dict) or set(s)-allowed: raise HTTPException(400,'Unknown or internal setting')
+    for k,default,low,high in [('context',4096,1,2000000),('max_tokens',256,1,100000),('timeout',180,1,7200)]:
+        v=s.get(k,default)
+        if type(v)!=int or not low<=v<=high: raise HTTPException(400,'Invalid '+k)
+    for k in ('num_gpu','num_thread','num_batch','eval_batch_size','seed'):
+        if k in s and (type(s[k])!=int or s[k]<0): raise HTTPException(400,'Invalid '+k)
+    for k in ('flash_attention','offload_kv_cache_to_gpu'):
+        if k in s and type(s[k])!=bool: raise HTTPException(400,'Invalid '+k)
+    if type(s.get('temperature',0)) not in (int,float) or not 0<=s.get('temperature',0)<=2: raise HTTPException(400,'Invalid temperature')
+    return {'temperature':0,'context':4096,'max_tokens':256,'timeout':180,**s}
+@app.post('/api/jobs')
+def queue(body:dict):
+    targets=body.get('targets',[]); settings=body.get('settings',{}); mode=body.get('mode','quick'); trials=body.get('trials',1); custom=body.get('cases',[])
+    if not isinstance(targets,list) or not targets or type(trials)!=int or not 1<=trials<=20 or mode not in ('quick','standard','extended','custom') or not isinstance(settings,dict): raise HTTPException(400,'Targets and 1–20 trials required')
+    suite=[next(c for c in CASES_V2 if c[0]==cat) for cat in ('math','coding','debugging','logic','instruction','context','tool_execution')] if mode=='quick' else CASES_V2 if mode in ('standard','extended') else custom
+    if not suite or any(not isinstance(c,(list,tuple)) or len(c)!=3 or not isinstance(c[0],str) or not isinstance(c[1],str) or not c[1] or (c[2] is not None and not isinstance(c[2],str)) for c in suite): raise HTTPException(400,'Invalid cases')
+    if len(targets)*len(suite)*trials*(3 if mode=='extended' else 1)>20000: raise HTTPException(400,'Queue too large')
+    tasks=[]
+    for t in targets:
+        if not isinstance(t,dict) or not isinstance(t.get('endpoint'),str) or not get('endpoint',t.get('endpoint')) or not isinstance(t.get('model'),str) or not t['model'] or not isinstance(t.get('settings',{}),dict): raise HTTPException(400,'Unknown target')
+        for trial in range(trials*(3 if mode=='extended' else 1)):
+            for case in suite: tasks.append(dict(endpoint=t['endpoint'],model=t['model'],case=case,settings=validate_settings({**settings,**t.get('settings',{})}),trial=trial))
+    if len(tasks)>20000: raise HTTPException(400,'Queue too large')
+    jid=str(uuid.uuid4()); job=dict(id=jid,status='queued',tasks=tasks,created=now(),version='0.2.0',mode=mode,epoch=0); put('job',jid,job); WAKE.set(); return job
+@app.post('/api/optimization')
+def optimization(body:dict):
+    ep=get('endpoint',body.get('endpoint')); model=body.get('model'); matrix=body.get('matrix'); base=body.get('settings',{})
+    if not ep or not isinstance(model,str) or not model or not isinstance(matrix,dict) or not matrix or not isinstance(base,dict): raise HTTPException(400,'Endpoint, exact model, settings and nonempty matrix required')
+    supported={'lmstudio':{'context','flash_attention','eval_batch_size','offload_kv_cache_to_gpu'},'ollama':{'context'},'llamacpp':set()}.get(kind(ep),set())
+    if set(matrix)-supported or any(not isinstance(v,list) or not v or len(v)>8 for v in matrix.values()): raise HTTPException(400,'Matrix contains unsupported or invalid runtime controls; llama.cpp settings must be configured externally')
+    import math
+    if math.prod(len(v) for v in matrix.values())>24: raise HTTPException(400,'At most 24 configurations per sweep')
+    configs=[validate_settings({**base,**dict(zip(matrix,values))}) for values in product(*matrix.values())]
+    if len({fingerprint(x) for x in configs})!=len(configs): raise HTTPException(400,'Duplicate optimization settings')
+    # Hold the worker lock until the optimization flag is persisted; no inference can begin unverified.
+    with LOCK:
+        job=queue({'mode':body.get('mode','quick'),'trials':body.get('trials',1),'targets':[{'endpoint':ep['id'],'model':model,'settings':c} for c in configs]})
+        job['optimization']=True; put('job',job['id'],job)
+    return job
+@app.get('/api/jobs')
+def jobs(): return rows('job')
+@app.post('/api/jobs/{id}/{action}')
+def control(id:str,action:str):
+    try: return transition(id,action)
+    except KeyError: raise HTTPException(404,'Job not found')
+    except ValueError: raise HTTPException(409,'Invalid transition')
+@app.get('/api/runs')
+def runs(): return rows('run')+rows('attempt')
+@app.get('/api/leaderboard')
+def leaderboard():
+    return leaderboard_data(rows('job'),rows('run'))
+@app.get('/api/export.csv')
+def export_csv(): return Response(csv_runs(rows('run')+rows('attempt')),media_type='text/csv',headers={'Content-Disposition':'attachment; filename="benchmark-results.csv"'})
+@app.get('/api/version')
+def version(): return {'version':'0.2.0'}
+@app.post('/api/ollama/{id}/pull')
+def pull(id:str,body:dict):
+    ep=get('endpoint',id)
+    if not ep or ep['type']!='ollama' or body.get('confirm') is not True or not body.get('model'): raise HTTPException(400,'Confirmed Ollama model required')
+    from fastapi.responses import StreamingResponse
+    def stream():
+        with requests.post(endpoint_url(ep['url'],'/api/pull'),headers=headers(ep),json={'model':body['model'],'stream':True},stream=True,timeout=(10,300)) as r:
+            r.raise_for_status(); yield from r.iter_lines(keepends=True)
+    return StreamingResponse(stream(),media_type='application/x-ndjson')
+@app.post('/api/ollama/{id}/delete')
+def delete(id:str,body:dict):
+    ep=get('endpoint',id)
+    if not ep or ep['type']!='ollama' or body.get('confirm') is not True or not body.get('model'): raise HTTPException(400,'Confirmed Ollama model required')
+    r=requests.delete(endpoint_url(ep['url'],'/api/delete'),headers=headers(ep),json={'model':body['model']},timeout=30); r.raise_for_status(); return {'deleted':True}

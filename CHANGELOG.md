@@ -1,0 +1,17 @@
+# Changelog
+
+## 0.2.0
+
+- Upgraded the supplied 0.1.0 source in place; retained the original SQLite table, app architecture, install/start scripts and original tests.
+- Added deterministic workload rankings, explicit source capability tags, matching local case evidence and architecture-derived KV estimates with CPU/GPU placement.
+- Added HF shard grouping, pinned revision links, optional bounded GGUF metadata extraction, Ollama architecture metadata and LM Studio native model inventory.
+- Added LM Studio native SSE statistics and load/readback controls; llama.cpp timing, model/router loading and context readback; Ollama pre/post context checks.
+- Added 215 deterministic objective cases across twelve categories and three nominal difficulty levels; actual allowlisted tool round trips.
+- Added verified optimization matrix queuing, complete-coverage comparison cohorts, category and configuration charts, CSV evidence export and status labels.
+- Added single-worker transition locking, exclusive data-directory lock, epoch-based pause/resume/cancellation, interrupted-attempt records and restart recovery.
+- Added 27 new automated tests; all 33 pass in the release environment. The six original tests are unchanged.
+- No credentials, external AI service, driver changes, downloaded models or simulated production records added.
+
+## 0.1.0
+
+Original initial engineering preview, retained as the development baseline. See the prior distribution for its release notes.

@@ -1,0 +1,10 @@
+HTTP 200 /
+HTTP 200 /api/version
+HTTP 200 /api/hardware
+HTTP 200 /api/endpoints
+HTTP 200 /api/models
+HTTP 200 /api/cases
+HTTP 200 /api/leaderboard
+HTTP 200 /api/export.csv
+Hardware: {"cpu": "INTEL(R) XEON(R) PLATINUM 8573C", "threads": 5, "ram_total": 6236844032, "gpus": [], "runtime_executables": {"ollama": null, "llama-server": null, "lms": null}}
+Production smoke database: 0 benchmark records

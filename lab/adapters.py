@@ -1,0 +1,134 @@
+"""Runtime-specific readback. Unsupported controls fail closed."""
+from .core import *
+from .gguf import architecture
+from urllib.parse import quote
+
+def kind(ep):
+    return ep.get('backend') or ({'lmstudio':'lmstudio','llamacpp':'llamacpp'}.get(ep.get('id'),ep['type']))
+def root(ep):
+    return {**ep,'url':ep['url'].rstrip('/').removesuffix('/v1')}
+def post(ep,path,payload):
+    r=requests.post(endpoint_url(ep['url'],path),headers=headers(ep),json=payload,timeout=180); r.raise_for_status(); return r.json()
+CONTROLS={'context','num_gpu','num_thread','num_batch','flash_attention','kv_placement','kv_precision','tensor_split','gpu_offload','eval_batch_size','offload_kv_cache_to_gpu'}
+def prepare(ep,model,settings):
+    backend=kind(ep); requested={k:v for k,v in settings.items() if k in CONTROLS}; evidence={'backend':backend,'requested':requested,'verified':False,'applied':{},'load_s':None,'model':model}
+    # Context is a requested hardware setting, not a generic OpenAI parameter.
+    if backend=='lmstudio':
+        base=root(ep); supported={'context':'context_length','flash_attention':'flash_attention','eval_batch_size':'eval_batch_size','offload_kv_cache_to_gpu':'offload_kv_cache_to_gpu'}
+        if set(requested)-set(supported): raise ValueError('Unsupported LM Studio controls: '+str(set(requested)-set(supported)))
+        config={supported[k]:v for k,v in requested.items()}; start=time.perf_counter()
+        try: inventory=fetch(base,'/api/v1/models')
+        except requests.HTTPError as exc:
+            if exc.response is not None and exc.response.status_code in (404,405) and not (set(requested)-{'context'}):
+                evidence['legacy_openai']=True; return evidence
+            raise
+        matches=[m for m in inventory.get('models',[]) if m.get('key')==model or any(i.get('id')==model for i in m.get('loaded_instances',[]))]
+        if len(matches)!=1: raise ValueError('Model key/instance not uniquely found in LM Studio inventory')
+        m=matches[0]; instances=m.get('loaded_instances',[]); matching=[i for i in instances if all(i.get('config',{}).get(k)==v for k,v in config.items()) and (model==m.get('key') or i.get('id')==model)]
+        if not matching:
+            data=post(base,'/api/v1/models/load',{'model':m['key'],**config,'echo_load_config':True}); instance=data.get('instance_id') or data.get('model_instance_id'); evidence['load_s']=data.get('load_time_seconds'); evidence['load_request_s']=time.perf_counter()-start
+            inventory=fetch(base,'/api/v1/models'); matching=[i for m in inventory.get('models',[]) for i in m.get('loaded_instances',[]) if i.get('id')==instance and all(i.get('config',{}).get(k)==v for k,v in config.items())]
+        if not matching: raise ValueError('LM Studio did not verify requested runtime configuration')
+        evidence.update(verified=True,applied=matching[0].get('config',{}),model=matching[0]['id'],model_key=m['key'],variant=m.get('selected_variant'),model_size=m.get('size_bytes'))
+    elif backend=='llamacpp':
+        if set(requested)-{'context'}: raise ValueError('llama.cpp hardware controls must be configured externally')
+        base=root(ep); inventory=fetch(ep,'/models'); entries=[m for m in inventory.get('data',[]) if m.get('id')==model]
+        if len(entries)!=1: raise ValueError('llama.cpp model not uniquely present in /models')
+        item=entries[0]; status=item.get('status') or {}; status=status.get('value') if isinstance(status,dict) else status
+        if status and status not in ('loaded','sleeping','unloaded'): raise ValueError('Model not ready or cached: '+str(status))
+        if status=='unloaded':
+            started=time.perf_counter(); result=post(base,'/models/load',{'model':model})
+            if result.get('success') is not True: raise ValueError('llama.cpp load failed')
+            deadline=time.monotonic()+180
+            while time.monotonic()<deadline:
+                current=next((m for m in fetch(ep,'/models').get('data',[]) if m.get('id')==model),{})
+                status=current.get('status') or {}; status=status.get('value') if isinstance(status,dict) else status
+                if status=='loaded': break
+                if status=='unloaded': raise ValueError('llama.cpp failed to load model')
+                time.sleep(.5)
+            if status!='loaded': raise ValueError('llama.cpp load not verified')
+            evidence['load_request_s']=time.perf_counter()-started
+        props_path='/props?model='+quote(model,safe='') if status else '/props'; props=fetch(base,props_path); defaults=props.get('default_generation_settings',{}); effective={'context':defaults.get('n_ctx',props.get('n_ctx'))}
+        if set(requested)-{'context'} or any(effective.get(k)!=v for k,v in requested.items()): raise ValueError('llama.cpp runtime controls require externally configured server and matching /props readback')
+        evidence.update(verified=effective['context'] is not None,applied=effective,props=props,model_path=props.get('model_path'),build_info=props.get('build_info'),props_path=props_path)
+    elif backend=='ollama':
+        # Options are sent in requests but only context can be checked via /api/ps on current supported versions.
+        if set(requested)-{'context','num_gpu','num_thread','num_batch'}: raise ValueError('Unsupported Ollama controls')
+        matches=[m for m in fetch(ep,'/api/ps').get('models',[]) if model in (m.get('name'),m.get('model'))]
+        context=settings.get('context',4096)
+        if len(matches)!=1 or (matches[0].get('context_length') is not None and matches[0].get('context_length')!=context):
+            started=time.perf_counter(); opts={'num_ctx':context,**{k:v for k,v in settings.items() if k in ('num_gpu','num_thread','num_batch')}}
+            loaded=post(ep,'/api/generate',{'model':model,'prompt':'','stream':False,'options':opts}); evidence['load_request_s']=time.perf_counter()-started
+            if loaded.get('load_duration') is not None: evidence['load_s']=loaded['load_duration']/1e9
+            matches=[m for m in fetch(ep,'/api/ps').get('models',[]) if model in (m.get('name'),m.get('model'))]
+        if len(matches)==1:
+            m=matches[0]; evidence['pre_readback']=m; evidence['applied']={'context':m.get('context_length')}; evidence['verified']=m.get('context_length')==context and not (set(requested)-{'context'})
+        if settings.get('require_verified') and not evidence['verified']: raise ValueError('Ollama did not verify requested runtime settings before inference')
+    elif set(requested)-{'context'}: raise ValueError('Generic endpoint cannot apply requested hardware settings')
+    return evidence
+
+def after(ep,model,settings,evidence):
+    if kind(ep)=='lmstudio' and not evidence.get('legacy_openai'):
+        inventory=fetch(root(ep),'/api/v1/models'); instances=[i for m in inventory.get('models',[]) for i in m.get('loaded_instances',[]) if i.get('id')==model]
+        evidence['verified']=len(instances)==1 and instances[0].get('config',{})==evidence['applied']
+    if kind(ep)=='ollama':
+        try:
+            matches=[m for m in fetch(ep,'/api/ps').get('models',[]) if model in (m.get('name'),m.get('model'))]
+            if len(matches)==1:
+                m=matches[0]; evidence['readback']=m; evidence['verified']=bool(evidence['verified'] and m.get('context_length')==settings.get('context',4096) and not (set(evidence['requested'])-{'context'}) and evidence.get('pre_readback',{}).get('digest')==m.get('digest'))
+            else: evidence['verified']=False
+        except (requests.RequestException,ValueError): evidence['verified']=False
+    if kind(ep)=='llamacpp':
+        try:
+            props=fetch(root(ep),evidence.get('props_path','/props')); cfg=props.get('default_generation_settings',{}); evidence['verified']=bool(evidence['verified'] and cfg.get('n_ctx',props.get('n_ctx'))==evidence['applied'].get('context') and props.get('model_path')==evidence.get('model_path') and props.get('build_info')==evidence.get('build_info'))
+        except (requests.RequestException,ValueError): evidence['verified']=False
+    return evidence
+
+def telemetry(d,stats):
+    t=d.get('timings') or {}; s=d.get('stats') or {}; stats.update({k:v for k,v in t.items() if isinstance(v,(int,float))}); stats.update({k:v for k,v in s.items() if isinstance(v,(int,float))})
+
+def inventory_v2(ep):
+    backend=kind(ep)
+    if backend=='lmstudio':
+        result=[]
+        try: inventory=fetch(root(ep),'/api/v1/models')
+        except requests.HTTPError as exc:
+            if exc.response is not None and exc.response.status_code in (404,405): return installed(ep)
+            raise
+        for m in inventory.get('models',[]):
+            if m.get('type')!='llm' or not m.get('key'): continue
+            key=m['key']; tags=['tool-calling'] if m.get('capabilities',{}).get('trained_for_tool_use') else []
+            item=dict(id=ep['id']+':'+key,name=key,source='lmstudio',endpoint=ep['id'],size=m.get('size_bytes'),parameters=m.get('params_string'),architecture=m.get('architecture'),quantization=(m.get('quantization') or {}).get('name'),license=None,tags=tags,verified=now(),installed=True,max_context=m.get('max_context_length'),backend_metadata=m); put('model',item['id'],item); result.append(item)
+        return result
+    result=installed(ep)
+    if backend=='llamacpp':
+        raw=fetch(ep,'/models'); data={m.get('id'):m for m in raw.get('data',[])}
+        for m in result:
+            item=data.get(m['name'],{}); meta=item.get('meta') or {}; m.update(size=meta.get('size'),parameters=meta.get('n_params'),max_context=meta.get('n_ctx_train'),backend_metadata=item); put('model',m['id'],m)
+    if backend=='ollama':
+        for m in result:
+            try:
+                raw=post(ep,'/api/show',{'model':m['name']}); info=raw.get('model_info',{}); arch=info.get('general.architecture',m['architecture']); p=arch+'.' if arch else ''; conf=architecture(info); m.update(architecture=arch,architecture_config=conf,parameters=info.get('general.parameter_count',m['parameters']),license=raw.get('license'),tags=['tool-calling'] if 'tools' in raw.get('capabilities',[]) else [],max_context=info.get(p+'context_length'),backend_metadata=info); put('model',m['id'],m)
+            except (requests.RequestException,ValueError): pass
+    return result
+
+def lm_native_infer(ep,model,prompt,settings,cancel):
+    base=root(ep); start=time.perf_counter(); first=None; text=[]; stats=None; load=None; ended=False; instance=None
+    payload={'model':model,'input':prompt,'stream':True,'store':False,'temperature':settings.get('temperature',0),'max_output_tokens':settings.get('max_tokens',256)}
+    with requests.post(endpoint_url(base['url'],'/api/v1/chat'),headers=headers(ep),json=payload,stream=True,timeout=(10,settings.get('timeout',180))) as r:
+        r.raise_for_status()
+        for raw in r.iter_lines(chunk_size=1):
+            if cancel(): raise InterruptedError()
+            if not raw or not raw.startswith(b'data:'): continue
+            d=json.loads(raw[5:]); t=d.get('type')
+            if t=='error': raise RuntimeError(str(d))
+            if t=='chat.start': instance=d.get('model_instance_id')
+            if t=='message.delta':
+                v=d.get('content',''); text.append(v)
+                if v and first is None: first=time.perf_counter()
+            if t=='model_load.end': load=d.get('load_time_seconds')
+            if t=='chat.end':
+                stats=(d.get('result') or {}).get('stats',{}); ended=True
+    if not ended or first is None: raise RuntimeError('Incomplete LM Studio stream')
+    if instance!=model: raise RuntimeError('LM Studio returned unexpected model instance')
+    return dict(response=''.join(text),ttft_s=first-start,total_s=time.perf_counter()-start,generation_tps=stats.get('tokens_per_second'),backend_ttft_s=stats.get('time_to_first_token_seconds'),prompt_tps=None,completion_tokens=stats.get('total_output_tokens'),prompt_tokens=stats.get('input_tokens'),load_s=load if load is not None else stats.get('model_load_time_seconds'),backend_stats=stats,finish_reason=None,usage={},tool_calls=[])

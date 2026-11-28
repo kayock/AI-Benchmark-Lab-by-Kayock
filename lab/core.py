@@ -1,0 +1,103 @@
+import os, sys, json, time, platform, shutil, subprocess, sqlite3, threading, hashlib, uuid
+from pathlib import Path
+from datetime import datetime, timezone
+import psutil, requests
+ROOT=Path(os.environ.get('LAB_DATA',str(Path.home()/'.ai-benchmark-lab')))
+ROOT.mkdir(parents=True,exist_ok=True)
+DB=ROOT/'lab.sqlite3'
+def now(): return datetime.now(timezone.utc).isoformat()
+def conn():
+    c=sqlite3.connect(DB,timeout=30); c.row_factory=sqlite3.Row; return c
+def init():
+    with conn() as c:
+        c.executescript('''PRAGMA journal_mode=WAL;
+        CREATE TABLE IF NOT EXISTS records(kind TEXT,id TEXT,body TEXT,PRIMARY KEY(kind,id));''')
+def put(kind,id,body):
+    with conn() as c: c.execute('INSERT OR REPLACE INTO records VALUES(?,?,?)',(kind,id,json.dumps(body)))
+def get(kind,id):
+    with conn() as c: r=c.execute('SELECT body FROM records WHERE kind=? AND id=?',(kind,id)).fetchone()
+    return json.loads(r[0]) if r else None
+def rows(kind):
+    with conn() as c: return [json.loads(r[0]) for r in c.execute('SELECT body FROM records WHERE kind=? ORDER BY rowid DESC',(kind,))]
+def command(args):
+    try: return subprocess.run(args,capture_output=True,text=True,timeout=8,check=True).stdout.strip()
+    except (OSError,subprocess.SubprocessError): return None
+def num(s):
+    try: return float(s.strip())
+    except (ValueError,AttributeError): return None
+def hardware():
+    vm=psutil.virtual_memory(); disk=shutil.disk_usage(ROOT); gpus=[]
+    out=command(['nvidia-smi','--query-gpu=index,uuid,name,memory.total,memory.free,memory.used,utilization.gpu,temperature.gpu,power.draw','--format=csv,noheader,nounits'])
+    if out:
+        for line in out.splitlines():
+            p=[x.strip() for x in line.split(',')]
+            if len(p)!=9: continue
+            gpus.append(dict(index=p[0],id=p[1],name=p[2],total_mib=num(p[3]),free_mib=num(p[4]),used_mib=num(p[5]),utilization=num(p[6]),temperature=num(p[7]),watts=num(p[8]),source='nvidia-smi'))
+    if platform.system()=='Linux':
+        for p in Path('/sys/class/drm').glob('card[0-9]*'):
+            if not p.name[4:].isdigit(): continue
+            d=p/'device'; vendor=(d/'vendor')
+            if not vendor.exists(): continue
+            v=vendor.read_text().strip()
+            if v=='0x10de' and gpus: continue
+            def read(f):
+                try: return int((d/f).read_text())
+                except (OSError,ValueError): return None
+            total=read('mem_info_vram_total'); used=read('mem_info_vram_used')
+            gpus.append(dict(id=str(d.resolve()),name={'0x1002':'AMD','0x8086':'Intel','0x10de':'NVIDIA'}.get(v,v)+' '+p.name,total_mib=total/1048576 if total is not None else None,used_mib=used/1048576 if used is not None else None,free_mib=(total-used)/1048576 if total is not None and used is not None else None,utilization=read('gpu_busy_percent'),source='sysfs'))
+    elif platform.system()=='Windows':
+        out=command(['powershell','-NoProfile','-Command','Get-CimInstance Win32_VideoController | Select-Object Name,PNPDeviceID | ConvertTo-Json -Compress'])
+        if out:
+            try:
+                a=json.loads(out)
+                for d in a if isinstance(a,list) else [a]:
+                    if 'NVIDIA' in d['Name'].upper() and gpus: continue
+                    gpus.append(dict(id=d['PNPDeviceID'],name=d['Name'],total_mib=None,free_mib=None,source='CIM'))
+            except (ValueError,KeyError): pass
+    cpu=platform.processor()
+    if sys.platform.startswith('linux'):
+        try: cpu=next(x.split(':',1)[1].strip() for x in Path('/proc/cpuinfo').read_text().splitlines() if x.startswith('model name'))
+        except (OSError,StopIteration): pass
+    h=dict(cpu=cpu or platform.machine(),architecture=platform.machine(),cores=psutil.cpu_count(logical=False),threads=psutil.cpu_count(),ram_total=vm.total,ram_free=vm.available,cpu_percent=psutil.cpu_percent(),storage_total=disk.total,storage_free=disk.free,storage_path=str(ROOT),gpus=gpus,capabilities={'CPU':True,'CUDA':True if any(g['source']=='nvidia-smi' for g in gpus) else None,'ROCm':bool(shutil.which('rocminfo')),'Vulkan':bool(shutil.which('vulkaninfo'))},runtime_executables={x:shutil.which(x) for x in ['ollama','llama-server','lms']},timestamp=now())
+    return h
+def fingerprint(obj): return hashlib.sha256(json.dumps(obj,sort_keys=True).encode()).hexdigest()
+def endpoint_url(base,path): return base.rstrip('/')+path
+def headers(ep):
+    key=os.environ.get(ep.get('key_env','LAB_UNUSED_KEY'),''); return {'Authorization':'Bearer '+key} if key else {}
+def fetch(ep,path):
+    r=requests.get(endpoint_url(ep['url'],path),headers=headers(ep),timeout=20); r.raise_for_status(); return r.json()
+def installed(ep):
+    oll=ep['type']=='ollama'; raw=fetch(ep,'/api/tags' if oll else '/models'); result=[]
+    for m in raw.get('models' if oll else 'data',[]):
+        name=m.get('name') if oll else m.get('id'); d=m.get('details',{})
+        if not name: continue
+        item=dict(id=ep['id']+':'+name,name=name,digest=m.get('digest'),source=ep['type'],endpoint=ep['id'],size=m.get('size'),parameters=d.get('parameter_size'),architecture=d.get('family'),quantization=d.get('quantization_level'),license=None,verified=now(),installed=True)
+        put('model',item['id'],item); result.append(item)
+    return result
+def discover(q):
+    """Legacy 0.1 helper retained for callers; the web API uses discover_v2."""
+    r=requests.get('https://huggingface.co/api/models',params={'search':q,'filter':'gguf','limit':20,'sort':'downloads','direction':-1},timeout=25); r.raise_for_status(); result=[]
+    for m in r.json():
+        repo=m['id']; url='https://huggingface.co/'+repo
+        try:
+            d=requests.get('https://huggingface.co/api/models/'+repo,params={'blobs':'true'},timeout=15); d.raise_for_status(); d=d.json()
+        except requests.RequestException: continue
+        for f in d.get('siblings',[]):
+            name=f.get('rfilename','')
+            if not name.lower().endswith('.gguf'): continue
+            from urllib.parse import quote
+            item=dict(id='hf:'+repo+'/'+name,name=repo+'/'+name,source='huggingface',size=f.get('size'),parameters=d.get('safetensors',{}).get('total'),architecture=d.get('config',{}).get('model_type'),quantization=next(iter(__import__('re').findall(r'(?i)\b(?:IQ[1-4]_[A-Z0-9_]+|Q[2-8]_[A-Z0-9_]+|F16|F32|BF16)(?=\.gguf|[-.])',name)),None),license=(d.get('cardData') or {}).get('license'),tags=d.get('tags',[]),url=url,download_url=url+'/resolve/'+quote(d.get('sha','main'),safe='')+'/'+quote(name,safe='/'),verified=now(),installed=False,sharded=bool(__import__('re').search(r'-\d{5}-of-\d{5}',name)))
+            put('model',item['id'],item); result.append(item)
+    return result
+TASKS={'conversation','assistant','coding','math','science','creative','tools','agent','context','speed','intelligence'}
+def recommend(m,h,context=4096,kv_mib=512):
+    """Legacy 0.1 estimator retained for regression compatibility; API uses upgrade.estimate."""
+    size=m.get('size'); free=[g['free_mib']*1048576 for g in h['gpus'] if g.get('free_mib') is not None]; ram=h['ram_free']; overhead=kv_mib*1048576+512*1048576; need=(size*1.1+overhead) if size else None
+    if not need or m.get('sharded'): label='Compatibility unknown'
+    elif any(x>=need for x in free): label='Full GPU compatible'
+    elif sum(free)>=need and len(free)>1: label='Multi-GPU compatible'
+    elif free and ram+sum(free)>=need and ram>=overhead: label='Hybrid CPU/GPU compatible'
+    elif ram>=need: label='CPU compatible'
+    elif any(g.get('free_mib') is None for g in h['gpus']): label='Compatibility unknown'
+    else: label='Insufficient resources'
+    return dict(model=m,classification=label,estimated_bytes=need,context=context,evidence={'weight_bytes':size,'per_gpu_free_bytes':free,'ram_free_bytes':ram,'assumed_overhead_bytes':overhead},note='Capacity estimate only; runtime, tensor splits, architecture and actual KV allocation must be verified.')

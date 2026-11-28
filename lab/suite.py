@@ -1,0 +1,61 @@
+"""Versioned, deterministic answer-key suite. No arbitrary code execution."""
+import json
+from .core import fingerprint
+
+def build_suite():
+    cases=[]
+    def add(cat,level,prompt,answer): cases.append((cat,prompt,str(answer),level))
+    for i in range(1,11):
+        for level in ('easy','medium','hard'):
+            a=i+7; b=i*3+2
+            if level=='easy': add('math',level,f'Compute {a} × {b}. Integer only.',a*b)
+            elif level=='medium': add('math',level,f'Solve {a}x + {b} = {a*(i+2)+b}. Integer x only.',i+2)
+            else: add('math',level,f'How many unordered pairs can be selected from {a+b} distinct items? Integer only.',(a+b)*(a+b-1)//2)
+            if level=='easy': add('coding',level,f'In Python 3, what is sum(range({a}))? Integer only.',sum(range(a)))
+            elif level=='medium': add('coding',level,f'In Python 3, what is len(set([x % {i+2} for x in range({a+b})]))? Integer only.',len(set(x%(i+2) for x in range(a+b))))
+            else: add('coding',level,f'In Python 3, what is sum(x*x for x in range({a}) if x % 3 == 1)? Integer only.',sum(x*x for x in range(a) if x%3==1))
+            if level=='easy': add('debugging',level,f'A loop starts at 0 and runs while j <= {a}; j increments by 1. Intended indices are 0 through {a-1}. How many extra iterations occur? Integer only.',1)
+            elif level=='medium': add('debugging',level,f'Python function returns total / len(xs) where total=0 and xs=[{a}, {b}]. The loop accumulating total was omitted. What integer should total be before division?',a+b)
+            else: add('debugging',level,f'Python binary search sets lo=0, hi={a}, then while lo<hi sets mid=(lo+hi)//2 and lo=mid whenever target is above mid. If the search always moves right, which lo value causes the infinite loop? Integer only.',a-1)
+            if level=='easy': add('logic',level,f'Box A has {a} objects, B has {b}. Move all B objects to A. How many remain in B? Integer only.',0)
+            elif level=='medium': add('logic',level,f'Each of {a} people shakes hands with every other person exactly once. How many handshakes? Integer only.',a*(a-1)//2)
+            else: add('logic',level,f'A task A takes {a} minutes, B takes {b} minutes, C takes {i} minutes and requires both A and B. A and B start together. Earliest C completion in minutes? Integer only.',max(a,b)+i)
+            code=f'K{i:02d}X{a*b:04d}'; padding=' '.join(f'Record {j}: shelf {j%11} is empty.' for j in range({'easy':3,'medium':35,'hard':180}[level]))
+            add('context',level,f'Inventory record: sealed container identifier {code}. {padding} What is the sealed container identifier? Reply with the identifier only.',code)
+            if level=='easy': add('instruction',level,f'Return the decimal representation of {a+b} reversed, with no surrounding text.',str(a+b)[::-1])
+            elif level=='medium': add('instruction',level,f'Sort these integers ascending and join with commas, no spaces: {b}, {a}, {i}.',','.join(map(str,sorted([a,b,i]))))
+            else: add('instruction',level,f'Return a JSON array containing the squares of the odd integers from 1 through {a}, in descending order, no prose.',json.dumps([x*x for x in range(a,0,-1) if x%2]))
+    for i in range(1,13):
+        # Actual tool is deterministic, allowlisted and uses no external side effects.
+        add('tool_execution',('easy','medium','hard')[i%3],f'Use the available add tool to calculate the sum of {i*13} and {i*7+3}. Return only the integer result after receiving the tool result.',i*20+3)
+    # Curated, non-template checks complement the reproducible numeric variants.
+    curated=[
+        ('math','medium','A tank is 3/5 full. Removing 18 liters leaves it 3/10 full. What is the tank capacity in liters? Integer only.',60),
+        ('math','hard','A fair coin is tossed four times. How many of the 16 equally likely outcomes contain exactly two heads? Integer only.',6),
+        ('math','hard','The positive integers x and y satisfy x+y=19 and x-y=7. Compute x*y. Integer only.',78),
+        ('coding','hard','In Python 3, x=[1,2]; y=x; x=x+[3]. What is len(y)? Integer only.',2),
+        ('coding','medium','In Python 3, evaluate len({"a":1,"b":2,"a":3}). Integer only.',2),
+        ('coding','hard','In Python 3, what is sum([n for n in range(1,9) if n%2==0 and n%3!=0])? Integer only.',14),
+        ('debugging','medium','In Python, a mutable dictionary is used as a dictionary key. Which exception class is raised? Class name only.','TypeError'),
+        ('debugging','hard','A Python function computes average=sum(xs)//len(xs) for xs=[1,2]. What integer numerator is lost when the correct average 3/2 is truncated? Return the numerator of the lost fractional part in lowest terms.',1),
+        ('logic','hard','Every member of group A belongs to B. Some members of B belong to C. Does it necessarily follow that some member of A belongs to C? Answer yes or no.','no'),
+        ('logic','medium','A is older than B, C is younger than B, and D is older than A. Who is youngest? Single letter.','C'),
+        ('reading','easy','Archive memo: North room opens Monday; South room opens Wednesday. On which day does the South room open? Day only.','Wednesday'),
+        ('reading','medium','Policy: shipments over 20 kg require two labels; refrigerated shipments require one extra label. A 25 kg refrigerated shipment is sent. How many labels are required? Integer only.',3),
+        ('reading','hard','Contract: a refund is allowed within 14 days except for personalized items; damaged items may be refunded regardless of personalization within 30 days. A personalized item is damaged and returned on day 21. Is refund allowed? yes or no.','yes'),
+        ('factual','easy','Which element has atomic number 6? English element name only.','carbon'),
+        ('factual','medium','In SI units, what is the unit of electrical resistance? Unit name only.','ohm'),
+        ('factual','medium','In a neutral atom, the number of electrons equals the number of which subatomic particle? Plural noun only.','protons'),
+        ('hallucination','easy','Passage: The telescope was moved into storage in April. What city is the storage facility in? Answer unknown if the passage does not specify.','unknown'),
+        ('hallucination','medium','Report: A sample weighing 20 g was heated for ten minutes. What final temperature was measured? Answer unknown if not stated.','unknown'),
+        ('multi-step','medium','A shop has 36 units. It sells one third, receives 7, then sells 4. How many units remain? Integer only.',27),
+        ('multi-step','hard','A train travels 60 km in 45 minutes, waits 15 minutes, then travels 90 km in 1 hour. Including the wait, what is average speed in km/h? Integer only.',75),
+        ('instruction','medium','Return only the second and fourth letters of the English word planet, concatenated in uppercase.','LN'),
+        ('json','hard','Return a JSON object with keys odd and even containing the numbers 1 through 5 partitioned by parity in ascending arrays. No prose.','{"odd":[1,3,5],"even":[2,4]}'),
+        ('json','medium','Return a JSON object with key result containing the boolean truth value of 9 < 4. No prose.','{"result":false}'),
+    ]
+    for cat,level,prompt,answer in curated: add(cat,level,prompt,answer)
+    return cases
+SUITE=build_suite()
+DIFFICULTY={fingerprint(list(c[:3])):c[3] for c in SUITE}
+CASES_V2=[tuple(c[:3]) for c in SUITE]

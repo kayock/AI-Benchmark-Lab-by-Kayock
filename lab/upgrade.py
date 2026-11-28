@@ -1,0 +1,96 @@
+"""Evidence-based additions; no synthetic production measurements."""
+import re, math, statistics, csv, io
+from .core import *
+from .gguf import architecture, read_remote
+GIB=2**30
+PRECISION={'f32':4,'f16':2,'bf16':2,'q8_0':34/32,'q4_0':18/32}
+TASK_CATEGORIES={'conversation':{'reading','instruction'},'assistant':{'instruction','context','tool_execution'},'coding':{'coding','debugging'},'math':{'math'},'science':{'math','logic','factual'},'creative':{'creative'},'tools':{'tool_execution','tools','json'},'agent':{'tool_execution','multi-step','instruction'},'context':{'context'},'speed':set(),'intelligence':set()}
+def kv_bytes(model, context, precision='f16'):
+    a=model.get('architecture_config') or {}; a=a.get('text_config',a)
+    layers=a.get('num_hidden_layers'); heads=a.get('num_attention_heads'); kv=a.get('num_key_value_heads') or heads; hidden=a.get('hidden_size'); dim=a.get('head_dim') or (hidden//heads if isinstance(hidden,int) and isinstance(heads,int) and heads>0 and hidden%heads==0 else None)
+    # MLA, recurrent and hybrid architectures need different formulas.
+    typ=str(a.get('model_type',model.get('architecture',''))).lower()
+    if any(x in typ for x in ('deepseek_v2','deepseek_v3','deepseek2','deepseek3','mamba','rwkv','jamba','qwen3_next','qwen3_5')) or a.get('kv_lora_rank') or a.get('layer_types') or a.get('sliding_window') and a.get('use_sliding_window',True): return None
+    if not all(isinstance(x,int) and x>0 for x in (layers,heads,kv,dim,context)) or precision not in PRECISION: return None
+    vdim=a.get('value_head_dim') or dim
+    if not isinstance(vdim,int) or vdim<=0: return None
+    return math.ceil(layers*kv*(dim+vdim)*context*PRECISION[precision])
+def hardware_key(h):
+    return fingerprint({'cpu':h.get('cpu'),'architecture':h.get('architecture'),'threads':h.get('threads'),'ram':h.get('ram_total'),'gpus':[(g.get('id'),g.get('total_mib')) for g in h.get('gpus',[])]})
+def estimate(m,h,context=4096,precision='f16',placement='gpu',fallback=None):
+    kv=kv_bytes(m,context,precision); source='architecture estimate' if kv is not None else 'manual assumption' if fallback is not None else 'unknown'; kv=kv if kv is not None else fallback
+    size=m.get('size'); free=[int(g['free_mib']*2**20) for g in h['gpus'] if g.get('free_mib') is not None]; ram=h['ram_free']; reserve=512*2**20
+    need=None; label='Compatibility unknown'; plan=[]
+    if isinstance(size,(int,float)) and size>0 and kv is not None and not m.get('incomplete_shards') and not (m.get('sharded') and not m.get('files')):
+        weights=math.ceil(size*1.1); gpu_kv=kv if placement=='gpu' else 0; cpu_kv=kv-gpu_kv; need=weights+kv+reserve
+        capacities=[max(0,x-reserve) for x in free]; required=weights+gpu_kv
+        if ram>=cpu_kv+reserve and any(x>=required for x in capacities): label='Full GPU compatible'; plan=[required if i==next(j for j,x in enumerate(capacities) if x>=required) else 0 for i in range(len(free))]
+        elif ram>=cpu_kv+reserve and len(capacities)>1 and sum(capacities)>=required: label='Multi-GPU compatible'; left=required
+        else: left=None
+        if label=='Multi-GPU compatible':
+            for x in capacities: n=min(x,left); plan.append(n); left-=n
+        if label=='Compatibility unknown':
+            if ram>=need and (not capacities or not sum(capacities)): label='CPU compatible'
+            elif capacities and ram>=cpu_kv+reserve and sum(capacities)>=gpu_kv and sum(capacities)+ram-cpu_kv-reserve>=required: label='Hybrid CPU/GPU compatible'
+            elif ram>=need: label='CPU compatible'
+            elif not any(g.get('free_mib') is None for g in h['gpus']): label='Insufficient resources'
+    cfg=m.get('architecture_config') or {}; cfg=cfg.get('text_config',cfg); max_ctx=m.get('max_context') or cfg.get('max_position_embeddings')
+    if isinstance(max_ctx,int) and context>max_ctx: label='Insufficient resources'; plan=[]
+    return dict(model=m,classification=label,estimated_bytes=need,context=context,evidence={'weight_bytes':size,'kv_bytes':kv,'kv_source':source,'precision':precision,'placement':placement,'per_gpu_free_bytes':free,'per_gpu_estimated_allocation':plan,'ram_free_bytes':ram,'reserve_per_device':reserve,'model_max_context':max_ctx},note='Estimate only; tensor granularity, runtime support, scratch buffers and remote hardware are not verified.')
+def ranked_recommendations(models,h,runs,task,context,precision,placement,fallback):
+    cats=TASK_CATEGORIES[task]; out=[]
+    for m in models:
+        r=estimate(m,h,context,precision,placement,fallback); tags=set(str(t).lower() for t in (m.get('tags') or [])); evidence=[]
+        # Only explicit catalog tags, not name-based guesses.
+        aliases={'coding':{'code','code-generation','text-to-code'},'math':{'math','mathematics'},'tools':{'tool-calling','function-calling'},'agent':{'agent','agentic'},'conversation':{'conversational','chat'},'assistant':{'conversational','chat'},'context':{'long-context'},'science':{'science'},'creative':{'creative-writing'}}
+        matched=sorted(tags & aliases.get(task,set())); evidence.extend('Source tag: '+t for t in matched)
+        local=[x for x in runs if x.get('verification')=='verified' and x.get('model')==m.get('name') and x.get('endpoint')==m.get('endpoint') and hardware_key(x.get('hardware',{}))==hardware_key(h) and x.get('settings',{}).get('context',4096)==context and (not m.get('digest') or m['digest']==x.get('model_revision_evidence',{}).get('digest')) and (not cats or x.get('category') in cats)]
+        scores=[x['score'] for x in local if x.get('score') is not None]; speeds=[x['generation_tps'] for x in local if x.get('generation_tps') is not None]; acc=sum(scores)/len(scores) if scores else None; speed=statistics.median(speeds) if speeds else None
+        evidence.append(f'{len(scores)} locally scored matching cases; accuracy {acc}' if scores else 'No matching local scored evidence')
+        if speed is not None: evidence.append(f'Median reported generation speed: {speed:.2f} tok/s')
+        fit={'Full GPU compatible':4,'Multi-GPU compatible':3,'Hybrid CPU/GPU compatible':2,'CPU compatible':1,'Compatibility unknown':0,'Insufficient resources':-1}[r['classification']]
+        rank=(fit>=1, speed is not None if task=='speed' else acc is not None, (speed or 0) if task=='speed' else (acc or 0),len(matched),fit,-(m.get('size') or 10**15))
+        r.update(workload=task,capability_evidence=evidence,local_accuracy=acc,local_speed=speed,local_cases=len(scores)); out.append((rank,r))
+    return [r for _,r in sorted(out,key=lambda x:x[0],reverse=True)]
+
+def group_shards(repo,detail,config=None):
+    from urllib.parse import quote
+    revision=detail.get('sha'); groups={}
+    for f in detail.get('siblings',[]):
+        name=f.get('rfilename',''); match=re.search(r'-(\d{5})-of-(\d{5})\.gguf$',name,re.I)
+        if not name.lower().endswith('.gguf') or 'mmproj' in name.lower().split('/')[-1]: continue
+        key=name[:match.start()]+'.gguf' if match else name
+        groups.setdefault(key,[]).append((f,int(match[1]) if match else 1,int(match[2]) if match else 1))
+    result=[]
+    for key,parts in groups.items():
+        parts.sort(key=lambda x:x[1]); complete=len({p[2] for p in parts})==1 and [p[1] for p in parts]==list(range(1,parts[0][2]+1)); files=[]
+        for f,_,_ in parts:
+            name=f['rfilename']; files.append({'name':name,'size':f.get('size'),'sha256':(f.get('lfs') or {}).get('sha256'),'download_url':f'https://huggingface.co/{repo}/resolve/{quote(revision,safe="")}/{quote(name,safe="/")}' if revision else None})
+        q=re.search(r'(?i)(?:IQ[1-4]_[A-Z0-9_]+|Q[2-8]_[A-Z0-9_]+|BF16|F16|F32)(?=\.gguf|[-.])',key)
+        conf=config or detail.get('config') or {}; card=detail.get('cardData') or {}
+        result.append(dict(id='hf:'+repo+'/'+key,name=repo+'/'+key,source='huggingface',size=sum(f['size'] for f in files) if complete and all(isinstance(f['size'],int) for f in files) else None,parameters=(detail.get('safetensors') or {}).get('total'),architecture=conf.get('model_type'),architecture_config=conf,quantization=q[0].upper() if q else None,license=card.get('license'),tags=detail.get('tags',[]),url='https://huggingface.co/'+repo,download_url=files[0]['download_url'] if len(files)==1 else None,files=files,revision=revision,verified=now(),installed=False,sharded=parts[0][2]>1,incomplete_shards=not complete))
+    return result
+
+def discover_v2(q):
+    r=requests.get('https://huggingface.co/api/models',params={'search':q,'filter':'gguf','limit':20,'sort':'downloads','direction':-1},timeout=25); r.raise_for_status(); result=[]
+    for m in r.json():
+        repo=m['id']; conf=None
+        try:
+            d=requests.get('https://huggingface.co/api/models/'+repo,params={'blobs':'true'},timeout=15); d.raise_for_status(); d=d.json()
+        except (requests.RequestException,ValueError): continue
+        if d.get('sha') and any(x.get('rfilename')=='config.json' for x in d.get('siblings',[])):
+            try:
+                c=requests.get(f'https://huggingface.co/{repo}/resolve/{d["sha"]}/config.json',timeout=15); c.raise_for_status(); conf=c.json()
+            except (requests.RequestException,ValueError): pass
+        for item in group_shards(repo,d,conf): put('model',item['id'],item); result.append(item)
+    return result
+
+
+def enrich_model(model):
+    if model.get('source')!='huggingface' or not model.get('files') or model.get('incomplete_shards'): raise ValueError('A complete, discovered GGUF file set is required')
+    url=model['files'][0].get('download_url')
+    if not url: raise ValueError('No pinned download source')
+    info,complete=read_remote(url); conf=architecture(info)
+    if not info: raise ValueError('No usable metadata in bounded GGUF prefix')
+    model={**model,'architecture':conf.get('model_type') or model.get('architecture'),'architecture_config':{**(model.get('architecture_config') or {}),**{k:v for k,v in conf.items() if v is not None}},'parameters':info.get('general.parameter_count',model.get('parameters')),'gguf_metadata':info,'metadata_prefix_complete':complete,'metadata_source':url,'metadata_verified':now()}
+    put('model',model['id'],model); return model
