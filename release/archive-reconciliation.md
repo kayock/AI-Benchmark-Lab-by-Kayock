@@ -7,3 +7,5 @@ Integrated in this batch: public Ollama registry lookup, with bounded response r
 Pending: text-agent workflow, coding synthesis comparison, launcher/stop scripts, download history, backend residency experiment controls, historical test reconciliation. Live registry and real inference not qualified.
 
 Text-agent capability: integrated as a separate agent_text category with 12 deterministic tasks, four-turn budget, strictly validated lookup/add actions, aggregate per-turn telemetry and separate protocol identity. Native tool tests remain unchanged. Historical source byte equivalence is not claimed.
+
+Function synthesis: independently integrated as coding_synthesis, four hidden-input function tasks, bounded AST interpretation, explicit call/statement allowlists and operation/iteration limits. Existing expression evaluator retained. Historical byte equivalence is not claimed.

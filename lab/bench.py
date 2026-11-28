@@ -25,6 +25,11 @@ def same_json(a,b):
 
 def score(case,answer):
     cat,prompt,expected=case
+    if cat=='coding_synthesis':
+        from .coding import grade
+        if not isinstance(expected,str) or not expected.startswith('function:'): return 0,'Unknown synthesis task'
+        try: return grade(expected.removeprefix('function:'),answer)
+        except ValueError: return 0,'Unknown synthesis task'
     if cat=='coding_execution':
         from .code_eval import grade
         if not isinstance(expected,str) or not expected.startswith('expression:'): return 0,'Unknown coding task'

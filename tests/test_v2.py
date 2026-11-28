@@ -71,6 +71,9 @@ def test_suite_size_and_keys():
     from lab.code_eval import TASKS
     for c in SUITE:
         answer=TASKS[c[2].removeprefix('expression:')][1] if c[0]=='coding_execution' else c[2]
+        if c[0]=='coding_synthesis':
+            from lab.coding import TASKS as SYNTHESIS_TASKS
+            answer=SYNTHESIS_TASKS[c[2].removeprefix('function:')][1]
         assert bench.score(c[:3],answer)[0]==1
     for cat,prompt,expected,difficulty in SUITE:
         if cat=='tool_execution':
