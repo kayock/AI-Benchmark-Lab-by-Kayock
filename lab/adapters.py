@@ -10,6 +10,20 @@ def root(ep):
 def post(ep,path,payload):
     r=requests.post(endpoint_url(ep['url'],path),headers=headers(ep),json=payload,timeout=180); r.raise_for_status(); return r.json()
 CONTROLS={'context','num_gpu','num_thread','num_batch','flash_attention','kv_placement','kv_precision','tensor_split','gpu_offload','eval_batch_size','offload_kv_cache_to_gpu'}
+def unload_owned_lm_instance(ep, instance, owned):
+    """Only unload instances explicitly loaded by this benchmark worker."""
+    if instance not in owned: raise ValueError('Refusing to unload an instance not owned by the benchmark')
+    base=root(ep)
+    post(base,'/api/v1/models/unload',{'instance_id':instance})
+    deadline=time.monotonic()+30
+    while time.monotonic()<deadline:
+        inventory=fetch(base,'/api/v1/models')
+        if not any(i.get('id')==instance for m in inventory.get('models',[]) for i in m.get('loaded_instances',[])):
+            owned.discard(instance)
+            return
+        time.sleep(.25)
+    raise ValueError('LM Studio unload could not be verified')
+
 def prepare(ep,model,settings):
     backend=kind(ep); requested={k:v for k,v in settings.items() if k in CONTROLS}; evidence={'backend':backend,'requested':requested,'verified':False,'applied':{},'load_s':None,'model':model}
     # Context is a requested hardware setting, not a generic OpenAI parameter.
@@ -26,7 +40,7 @@ def prepare(ep,model,settings):
         if len(matches)!=1: raise ValueError('Model key/instance not uniquely found in LM Studio inventory')
         m=matches[0]; instances=m.get('loaded_instances',[]); matching=[i for i in instances if all(i.get('config',{}).get(k)==v for k,v in config.items()) and (model==m.get('key') or i.get('id')==model)]
         if not matching:
-            data=post(base,'/api/v1/models/load',{'model':m['key'],**config,'echo_load_config':True}); instance=data.get('instance_id') or data.get('model_instance_id'); evidence['load_s']=data.get('load_time_seconds'); evidence['load_request_s']=time.perf_counter()-start
+            data=post(base,'/api/v1/models/load',{'model':m['key'],**config,'echo_load_config':True}); instance=data.get('instance_id') or data.get('model_instance_id'); evidence['created_instance']=instance; evidence['load_s']=data.get('load_time_seconds'); evidence['load_request_s']=time.perf_counter()-start
             inventory=fetch(base,'/api/v1/models'); matching=[i for m in inventory.get('models',[]) for i in m.get('loaded_instances',[]) if i.get('id')==instance and all(i.get('config',{}).get(k)==v for k,v in config.items())]
         if not matching: raise ValueError('LM Studio did not verify requested runtime configuration')
         evidence.update(verified=True,applied=matching[0].get('config',{}),model=matching[0]['id'],model_key=m['key'],variant=m.get('selected_variant'),model_size=m.get('size_bytes'))
