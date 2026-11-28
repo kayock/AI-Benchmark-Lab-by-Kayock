@@ -105,7 +105,7 @@ def summarize(samples):
                 v=g.get(k)
                 if v is not None: d['peak_'+k]=max(v,d.get('peak_'+k,v))
     return {'samples':len(samples),'peak_system_ram_used':max((s['ram_total']-s['ram_free'] for s in samples),default=None),'peak_cpu_percent':max((s['cpu_percent'] for s in samples),default=None),'per_gpu':gpu,'scope':'whole local system, not remote backend or isolated model process'}
-LOCK=threading.RLock(); WAKE=threading.Event()
+LOCK=threading.RLock(); WAKE=threading.Event(); WORKER_ACTIVE=threading.Event()
 TOOL_SCHEMA=[{'type':'function','function':{'name':'add','description':'Add two integers','parameters':{'type':'object','properties':{'a':{'type':'integer'},'b':{'type':'integer'}},'required':['a','b'],'additionalProperties':False}}}]
 def execute_tool(call):
     if call.get('name')!='add': raise ValueError('Tool not allowlisted')
@@ -238,7 +238,7 @@ def run_queue(stop_worker=None):
             with LOCK:
                 job=get('job',candidate['id']); jid=job['id']
                 if job['status']!='queued': continue
-                job['status']='running'; epoch=job.get('epoch',0); put('job',jid,job)
+                job['status']='running'; epoch=job.get('epoch',0); put('job',jid,job); WORKER_ACTIVE.set()
             def cancelled():
                 j=get('job',jid); return stop_worker.is_set() or j['status']!='running' or j.get('epoch',0)!=epoch
             owned_instances={}
@@ -260,6 +260,9 @@ def run_queue(stop_worker=None):
                     record=dict(id=rid,job=jid,model=task['model'],endpoint=task['endpoint'],category=case[0],prompt=case[1],expected=case[2],settings=task['settings'],timestamp=now(),fingerprint=fingerprint(task),hardware=hardware(),trial=task.get('trial',0),case_id=fingerprint(list(case)),difficulty=DIFFICULTY.get(fingerprint(list(case)),'legacy/custom'),verification='incomplete',version=VERSION)
                     try:
                         if not ep: raise ValueError('Endpoint missing')
+                        if ep.get('managed'):
+                            from .managed import require_owned
+                            require_owned(ep)
                         if task.get('endpoint_fingerprint') and fingerprint(ep)!=task['endpoint_fingerprint']: raise ValueError('Endpoint changed since queue creation; submit a new job')
                         if job.get('optimization') and kind(ep)=='lmstudio':
                             config_key=fingerprint([ep,task['model'],task['settings']])
@@ -314,3 +317,5 @@ def run_queue(stop_worker=None):
                         if not cancelled(): current.update(status='error',error=str(e))
                         if cleanup_error: current['cleanup_error']=cleanup_error
                         put('job',jid,current)
+            finally:
+                WORKER_ACTIVE.clear()

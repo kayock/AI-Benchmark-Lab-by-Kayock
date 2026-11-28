@@ -4,6 +4,7 @@ Never attach to, signal, or adopt an existing process. No shell or arbitrary
 command-line flags. A local catalog model must still match its scanned files.
 """
 import socket
+import uuid
 import subprocess
 import threading
 import time
@@ -58,6 +59,11 @@ def stop():
         STATE['status']='stopped'
         return status()
 
+def require_owned(ep):
+    with LOCK:
+        if ep.get('id')!=ENDPOINT or not ep.get('managed') or not status()['running'] or STATE.get('status')!='ready' or ep.get('generation')!=STATE.get('generation'):
+            raise ValueError('Managed endpoint no longer belongs to a live lab-owned server')
+
 def start(model,context,gpu_layers,port):
     global CHILD
     with LOCK:
@@ -76,8 +82,8 @@ def start(model,context,gpu_layers,port):
         started=time.monotonic()
         with logfile.open('wb') as log:
             CHILD=subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,shell=False)
-        STATE.clear(); STATE.update(status='starting',port=port,context=context,gpu_layers=gpu_layers,model_id=model['id'],pid=CHILD.pid)
-        ep={'id':ENDPOINT,'type':'openai','backend':'llamacpp','url':f'http://127.0.0.1:{port}/v1','managed':True}
+        STATE.clear(); STATE.update(status='starting',port=port,context=context,gpu_layers=gpu_layers,model_id=model['id'],pid=CHILD.pid,generation=uuid.uuid4().hex)
+        ep={'id':ENDPOINT,'type':'openai','backend':'llamacpp','url':f'http://127.0.0.1:{port}/v1','managed':True,'generation':STATE['generation']}
         try:
             deadline=started+180
             while time.monotonic()<deadline:
@@ -100,6 +106,10 @@ def start(model,context,gpu_layers,port):
                                     if actual!=context or not reported or Path(reported).resolve()!=path:
                                         raise ValueError('Managed server model/context readback mismatch')
                                     if CHILD.poll() is not None: raise ValueError('Managed server exited during startup')
+                                    # Prove that the listening socket belongs to our child.
+                                    listeners=core.psutil.Process(CHILD.pid).net_connections(kind='tcp')
+                                    if not any(c.status==core.psutil.CONN_LISTEN and c.laddr.port==port for c in listeners):
+                                        raise ValueError('Cannot establish ownership of managed listening socket')
                                     core.put('endpoint',ENDPOINT,ep)
                                     STATE.update(status='ready',exact_model_id=ids[0],startup_s=time.monotonic()-started)
                                     return status()

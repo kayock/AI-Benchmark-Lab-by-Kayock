@@ -73,6 +73,10 @@ def preflight(id:str):
     from .preflight import inspect
     ep=get('endpoint',id)
     if not ep: raise HTTPException(404,'Endpoint not found')
+    if ep.get('managed'):
+        from .managed import require_owned
+        try: require_owned(ep)
+        except ValueError as exc: raise HTTPException(409,str(exc))
     return inspect(ep)
 @app.post('/api/installed/{id}')
 def scan(id:str):
@@ -301,7 +305,7 @@ def managed_start(body:dict):
     if body.get('confirm') is not True or not isinstance(body.get('id'),str):
         raise HTTPException(400,'Explicit managed launch confirmation required')
     with LOCK:
-        if any(j.get('status') in ('queued','running') for j in rows('job')):
+        if WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')):
             raise HTTPException(409,'Wait until queued benchmarks finish before launching a server')
         try: return start(get('model',body['id']),body.get('context',4096),body.get('gpu_layers',0),body.get('port',18081))
         except (ValueError,OSError) as exc: raise HTTPException(400,str(exc))
@@ -311,6 +315,25 @@ def managed_stop(body:dict):
     from .managed import stop
     if body.get('confirm') is not True: raise HTTPException(400,'Explicit stop confirmation required')
     with LOCK:
-        if any(j.get('status') in ('queued','running') for j in rows('job')):
+        if WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')):
             raise HTTPException(409,'Finish or cancel queued benchmarks before stopping the managed server')
         return stop()
+
+@app.post('/api/managed/experiment')
+def managed_experiment(body:dict):
+    from . import managed
+    from .experiments import cold_warm
+    if body.get('confirm') is not True or not isinstance(body.get('id'),str):
+        raise HTTPException(400,'Explicit experiment confirmation required')
+    settings=validate_settings(body.get('settings',{}))
+    if set(settings)-{'context','max_tokens','temperature','timeout','seed'}:
+        raise HTTPException(400,'Unsupported experiment settings')
+    with LOCK:
+        if WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')) or managed.status()['running']:
+            raise HTTPException(409,'Experiment requires idle queue and no running managed server')
+        try: return cold_warm(get('model',body['id']),settings,body.get('gpu_layers',0),body.get('port',18081),body.get('prompt','Return only the number 4.'))
+        except (ValueError,OSError,RuntimeError) as exc: raise HTTPException(400,str(exc))
+
+@app.get('/api/managed/experiments')
+def managed_experiments():
+    return rows('experiment')
