@@ -1,3 +1,4 @@
+from .quantization import filename_quantization
 """Evidence-based additions; no synthetic production measurements."""
 import re, math, statistics, csv, io
 from .core import *
@@ -119,9 +120,9 @@ def group_shards(repo,detail,config=None):
         parts.sort(key=lambda x:x[1]); complete=len({p[2] for p in parts})==1 and [p[1] for p in parts]==list(range(1,parts[0][2]+1)); files=[]
         for f,_,_ in parts:
             name=f['rfilename']; files.append({'name':name,'size':f.get('size'),'sha256':(f.get('lfs') or {}).get('sha256'),'download_url':f'https://huggingface.co/{repo}/resolve/{quote(revision,safe="")}/{quote(name,safe="/")}' if revision else None})
-        q=re.search(r'(?i)(?:IQ[1-4]_[A-Z0-9_]+|Q[2-8]_[A-Z0-9_]+|BF16|F16|F32)(?=\.gguf|[-.])',key)
+        q=filename_quantization(key)
         conf=config or detail.get('config') or {}; card=detail.get('cardData') or {}
-        result.append(dict(id='hf:'+repo+'/'+key,name=repo+'/'+key,source='huggingface',size=sum(f['size'] for f in files) if complete and all(isinstance(f['size'],int) for f in files) else None,parameters=(detail.get('safetensors') or {}).get('total'),architecture=conf.get('model_type'),architecture_config=conf,quantization=q[0].upper() if q else None,license=card.get('license'),tags=detail.get('tags',[]),url='https://huggingface.co/'+repo,download_url=files[0]['download_url'] if len(files)==1 else None,files=files,revision=revision,verified=now(),installed=False,sharded=parts[0][2]>1,incomplete_shards=not complete))
+        result.append(dict(id='hf:'+repo+'/'+key,name=repo+'/'+key,source='huggingface',size=sum(f['size'] for f in files) if complete and all(isinstance(f['size'],int) for f in files) else None,parameters=(detail.get('safetensors') or {}).get('total'),architecture=conf.get('model_type'),architecture_config=conf,quantization=q,license=card.get('license'),tags=detail.get('tags',[]),url='https://huggingface.co/'+repo,download_url=files[0]['download_url'] if len(files)==1 else None,files=files,revision=revision,verified=now(),installed=False,sharded=parts[0][2]>1,incomplete_shards=not complete))
     return result
 
 def discover_v2(q):

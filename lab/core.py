@@ -1,3 +1,4 @@
+from .quantization import filename_quantization
 import os, sys, json, time, platform, shutil, subprocess, sqlite3, threading, hashlib, uuid
 from pathlib import Path
 from datetime import datetime, timezone
@@ -98,7 +99,7 @@ def discover(q):
             name=f.get('rfilename','')
             if not name.lower().endswith('.gguf'): continue
             from urllib.parse import quote
-            item=dict(id='hf:'+repo+'/'+name,name=repo+'/'+name,source='huggingface',size=f.get('size'),parameters=d.get('safetensors',{}).get('total'),architecture=d.get('config',{}).get('model_type'),quantization=next(iter(__import__('re').findall(r'(?i)\b(?:IQ[1-4]_[A-Z0-9_]+|Q[2-8]_[A-Z0-9_]+|F16|F32|BF16)(?=\.gguf|[-.])',name)),None),license=(d.get('cardData') or {}).get('license'),tags=d.get('tags',[]),url=url,download_url=url+'/resolve/'+quote(d.get('sha','main'),safe='')+'/'+quote(name,safe='/'),verified=now(),installed=False,sharded=bool(__import__('re').search(r'-\d{5}-of-\d{5}',name)))
+            item=dict(id='hf:'+repo+'/'+name,name=repo+'/'+name,source='huggingface',size=f.get('size'),parameters=d.get('safetensors',{}).get('total'),architecture=d.get('config',{}).get('model_type'),quantization=filename_quantization(name),license=(d.get('cardData') or {}).get('license'),tags=d.get('tags',[]),url=url,download_url=url+'/resolve/'+quote(d.get('sha','main'),safe='')+'/'+quote(name,safe='/'),verified=now(),installed=False,sharded=bool(__import__('re').search(r'-\d{5}-of-\d{5}',name)))
             put('model',item['id'],item); result.append(item)
     return result
 TASKS={'conversation','assistant','coding','math','science','creative','tools','agent','context','speed','intelligence'}

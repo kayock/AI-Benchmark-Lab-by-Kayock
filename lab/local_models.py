@@ -1,3 +1,4 @@
+from .quantization import filename_quantization
 """Explicit, bounded discovery of local GGUF files; no model loading."""
 import os
 import re
@@ -44,8 +45,8 @@ def scan_local(directory, max_entries=10000):
             error=str(exc)
         files=[{'name':p.name,'path':str(p),'size':st.st_size,'mtime_ns':st.st_mtime_ns} for _,_,p,st in parts]
         cfg=architecture(info)
-        q=re.search(r'(?:IQ[1-4]_[A-Z0-9_]+|Q[2-8]_[A-Z0-9_]+|BF16|F16|F32)(?=\.gguf|[-.])',key,re.I)
-        item=dict(id='local:'+fingerprint(key),name=Path(key).name,source='local-gguf',local_present=True,installed=False,local_directory=str(root),files=files,size=sum(x['size'] for x in files) if complete else None,sharded=parts[0][1]>1,incomplete_shards=not complete,architecture=cfg.get('model_type'),architecture_config=cfg,max_context=cfg.get('max_position_embeddings'),quantization=q[0].upper() if q else None,parameters=info.get('general.parameter_count'),metadata_prefix_complete=metadata_complete,metadata_error=error,verified=now(),file_identity=fingerprint(files),identity_scope='path, size and modification time; not content hash')
+        q=filename_quantization(key)
+        item=dict(id='local:'+fingerprint(key),name=Path(key).name,source='local-gguf',local_present=True,installed=False,local_directory=str(root),files=files,size=sum(x['size'] for x in files) if complete else None,sharded=parts[0][1]>1,incomplete_shards=not complete,architecture=cfg.get('model_type'),architecture_config=cfg,max_context=cfg.get('max_position_embeddings'),quantization=q,parameters=info.get('general.parameter_count'),metadata_prefix_complete=metadata_complete,metadata_error=error,verified=now(),file_identity=fingerprint(files),identity_scope='path, size and modification time; not content hash')
         put('model',item['id'],item)
         result.append(item)
     return {'models':result,'scanned_entries':min(scanned,max_entries),'truncated':truncated}

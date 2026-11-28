@@ -126,3 +126,19 @@ def test_experiment_separate_measurements_and_cleanup():
         assert infer.call_count==2
         stop.assert_called_once()
         assert put.call_args.args[0]=='experiment'
+
+from lab.quantization import filename_quantization
+
+@pytest.mark.parametrize('name,expected',[
+    ('model-Q4_K_M.gguf','Q4_K_M'),
+    ('model-IQ2_XXS-00001-of-00002.gguf','IQ2_XXS'),
+    ('model-TQ1_0.gguf','TQ1_0'),
+    ('model-MXFP4.gguf','MXFP4'),
+    ('model-NVFP4.gguf','NVFP4'),
+    ('model-q8_0.gguf','Q8_0'),
+    ('model-BF16.gguf','BF16'),
+    ('/Q4_K_M-directory/model.gguf',None),
+    ('model-unknown.gguf',None),
+])
+def test_quantization_filename_hints(name,expected):
+    assert filename_quantization(name)==expected
