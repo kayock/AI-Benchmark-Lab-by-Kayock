@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.4 — measurement integrity
+
+- Validate numeric inference telemetry and completion states; join cancelled hardware samplers; parse pull events strictly.
+- Bind ranking records to original queued tasks, capture pre-inference model catalog evidence, and require valid unchanged Ollama model digests.
+- Bound metadata collection using existing request budgets; unify legacy HF discovery with revision-pinned transport.
+- Record cache fractions, observed visible-character throughput, optional CPU/NVIDIA frequency, power-limit and thermal samples, and runtime build/version evidence.
+- Record execution order and support deterministic per-trial case permutations through the queue API.
+- Preserve historical records, existing context and timeout settings, and earlier releases. LM Studio-specific repairs excluded by request.
+- Pre-release baseline affdaa6, CI 46200861374, passed all eleven jobs; Ubuntu 3.12 reported 273 backend tests. Release commit requires separate full CI qualification.
+
 ## 0.8.3 — third-audit remediation
 
 - Close SQLite connections explicitly, serialize revision-bound catalog updates, preserve verified metadata and download evidence, and reject stale concurrent updates.

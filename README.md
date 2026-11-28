@@ -1,4 +1,4 @@
-# AI Benchmark Lab 0.8.3
+# AI Benchmark Lab 0.8.4
 
 Local-first, MIT-licensed engineering preview for evaluating installed language models. The GitHub main branch is the authoritative development source; this is an in-place evolution of the original application. The SQLite storage format, default location, local web interface, original routes, six original tests and installation/startup scripts are retained. No model, benchmark result, private configuration or credential is distributed in this archive.
 
@@ -124,3 +124,13 @@ Backend requests reject redirects, managed loopback traffic bypasses proxy envir
 ## Third-audit safeguards (0.8.3)
 
 Backend and Hugging Face JSON reads are bounded to 8 MiB of decompressed content; duplicate keys and nonfinite values are rejected. Hugging Face metadata redirects are restricted to trusted download hosts. Model downloads validate partial-file descriptors and verify published file identity; Windows uses native handle metadata consistently. Catalog refreshes preserve evidence only for matching immutable revisions and file manifests. Potentially shared AMD memory is excluded conservatively from dedicated VRAM totals, rather than asserting an integrated GPU classification. Active owned managed GGUF models can participate in digest-matched recommendations after live identity checks. Ollama pulls require an explicit backend success event; the browser displays a failure if the stream lacks a confirmed terminal outcome. Disconnecting the browser does not guarantee cancellation on the backend. These safeguards do not replace physical runtime and hardware qualification.
+
+## Fourth-audit measurement integrity (0.8.4)
+
+Pre-release baseline affdaa6 passed the full CI matrix (run 46200861374; 273 backend tests in the Ubuntu 3.12 job). Release qualification requires the release commit's own successful workflow.
+
+The queue API accepts an optional top-level `order_seed` integer from 0 through 4294967295, independent of the inference sampling seed. Omit it for canonical case order. Seeded case permutations are deterministic per trial and identical across targets. The seed, order policy and queue index are recorded; the ranking engine checks exact suite order. This is currently an API option, not a dedicated dashboard control. Targets still execute serially, so external load, thermal drift and target-order bias are not eliminated.
+
+Qualified results require matching original task evidence and valid runtime/model evidence. Contradictory records are excluded; historical records with insufficient task binding remain observational. Ollama requires matching valid model digests before and after inference. Runtime version evidence is optional where the runtime does not expose it; a detected version change invalidates verification. Known runtime builds and observed cache fractions separate comparison cohorts. Unknown cache fractions are not zero. Reported token throughput is distinct from independently observed visible characters per wall-clock second, which is not token throughput or audio latency.
+
+Optional CPU frequency and NVIDIA clocks, power limits and thermal event samples are collected where supported. Missing fields remain unavailable. Sampling covers the whole host and does not prove isolated model resource use or capture every transient event. AMD/Intel equivalent clock/throttle telemetry is not implemented. Metadata elapsed-time checks operate between chunks and redirect requests; a blocked socket remains subject to the existing network timeout. LM Studio-specific fourth-audit remediation was excluded by operator request.

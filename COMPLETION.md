@@ -1,4 +1,4 @@
-# AI Benchmark Lab 0.8.3 — qualification report
+# AI Benchmark Lab 0.8.4 — qualification report
 
 **Engineering preview; not fully hardware-qualified.** GitHub main is authoritative. The version number distinguishes this integrated development release from historical archive 0.7.0. Historical feature adaptations are not a byte-for-byte merge.
 
@@ -50,3 +50,11 @@ Verified preceding development baseline: 1fae28f0fbf16452f686e8a773012e980cd66d2
 Third-audit repairs cover SQLite lifetime and atomic catalog updates, bounded external metadata reads and trusted redirects, partial download descriptor and publication identity, Windows native file identity, defensive hardware and GGUF metadata handling, conservative shared-memory classification, active managed model recommendation identity, and explicit Ollama pull terminal outcomes. Existing download progress throttling was confirmed in source.
 
 Limitations: local hostile filesystem writers can still race path operations; Windows native handle checks improve consistency but are not an exhaustive filesystem security boundary. Metadata byte limits do not establish a global wall-clock deadline for all remote operations. Shared-memory identification is heuristic, and unknown GPU capacity is not measured. Managed recommendation identity is limited to the active verified server; offline models do not inherit performance automatically. Browser disconnect does not guarantee backend pull termination. No actual model inference, physical GPU validation, exhaustive historical archive parity or comprehensive security certification is established by these CI fixtures. Source publication does not change any local installation, credentials, context limits or inference timeouts.
+
+## 0.8.4 fourth-audit qualification
+
+Pre-release baseline affdaa6fd5c1eb3b5fe36c651ca607b6e65c2961: https://github.com/kayock/AI-Benchmark-Lab-by-Kayock/actions/runs/46200861374 . All eleven jobs successful; verified Ubuntu Python 3.12 log reports 273 passed and one dependency deprecation warning. Release commit independently runs all four regression and installer environments, browser checks, package smoke checks and checksum-gated publication.
+
+Fourth-audit repairs cover telemetry and completion validation, sampler cancellation, strict pull parsing, task-bound rankings, pre-inference identity and Ollama digests, bounded metadata collection, legacy discovery, cache fractions, observed character throughput, optional CPU and NVIDIA telemetry, runtime build evidence and reproducible ordering. LM Studio-specific changes were expressly excluded. Existing release tags/assets are preserved.
+
+Limitations: no physical GPU or live inference certification; optional driver measurements are incomplete, sampling can miss transients, AMD/Intel equivalent clocks/throttling are unavailable, and observed character throughput is not independent token throughput. Runtime versions and cache fractions may be unknown. API-only seeded ordering does not randomize target order or control other clients, ambient load or thermals. Metadata checkpoints cannot interrupt a blocked read. The previous audit's filesystem, remote-runtime and historical-parity limitations remain applicable. No local installation, credential, context limit or configured inference timeout was changed.
