@@ -96,3 +96,25 @@ def test_history_pagination_and_detail(dashboard):
         page.get_by_role('button',name='Previous',exact=True).click()
         expect(page.locator('#historyPage')).to_contain_text('1–50 / 51')
         browser.close()
+
+def test_catalog_actions_use_stable_model_id(dashboard):
+    with sync_playwright() as p:
+        browser=p.chromium.launch()
+        page=browser.new_page()
+        models=[{'id':'hf:one','name':'One','source':'huggingface','url':'https://huggingface.co/one','size':100},{'id':'hf:two','name':'Two','source':'huggingface','url':'https://huggingface.co/two','size':100}]
+        page.route('**/api/models',lambda route:route.fulfill(json=models))
+        requests_seen=[]
+        def reset(route):
+            requests_seen.append(route.request.post_data_json)
+            route.fulfill(json={'removed':[]})
+        page.route('**/api/downloads/reset',reset)
+        page.on('dialog',lambda dialog:dialog.accept())
+        page.goto(dashboard)
+        page.get_by_role('button',name='Discovery',exact=True).click()
+        expect(page.locator('button[data-model="hf:one"]').first).to_be_attached()
+        page.locator('#models details').first.evaluate('(el)=>el.open=true')
+        # Mutate the in-memory order without rerendering the original button.
+        page.evaluate('catalog.reverse()')
+        page.locator('button[data-model="hf:one"]').filter(has_text='Reset partial files').click()
+        assert requests_seen==[{'id':'hf:one','confirm':True}]
+        browser.close()
