@@ -265,7 +265,7 @@ def pull_events(ep,model):
         with backend_request(ep,'POST',endpoint_url(ep['url'],'/api/pull'),headers=headers(ep),json={'model':model,'stream':True},stream=True,timeout=(10,300)) as r:
             for line in bounded_lines(r,max_line=65536):
                 if not line.strip(): continue
-                data=json.loads(line)
+                data=strict_json(line)
                 if not isinstance(data,dict): raise ValueError('Invalid pull event')
                 if 'lab_terminal' in data: raise ValueError('Reserved pull event field')
                 if data.get('error'): raise ValueError('Backend reported pull failure: '+str(data['error'])[:500])

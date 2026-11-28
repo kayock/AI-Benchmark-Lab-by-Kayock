@@ -46,6 +46,36 @@ def score(case,answer):
     else: ok=answer.strip().casefold()==expected.casefold()
     return int(ok),'Exact normalized answer or parsed JSON comparison; expected '+expected
 
+def validate_numeric_telemetry(stats,usage):
+    """Reject malformed known metrics without treating missing optional values as zero."""
+    counts={'eval_count','prompt_eval_count','predicted_n','prompt_n','cache_n','completion_tokens','prompt_tokens','total_tokens','total_output_tokens','input_tokens','cached_tokens'}
+    measures={'eval_duration','prompt_eval_duration','load_duration','total_duration','predicted_per_second','tokens_per_second','prompt_per_second','predicted_ms','prompt_ms','model_load_time_seconds','time_to_first_token_seconds'}
+    for source in (stats,usage):
+        if not isinstance(source,dict): raise ValueError('Invalid telemetry object')
+        for key,value in source.items():
+            if key in counts and (type(value) is not int or value<0 or value>2**63-1):
+                raise ValueError('Invalid token count: '+key)
+            if key in measures and (type(value) not in (int,float) or not 0<=value<=2**63-1):
+                raise ValueError('Invalid timing or rate: '+key)
+    for key in ('prompt_tokens_details','completion_tokens_details'):
+        details=usage.get(key)
+        if details is not None:
+            if not isinstance(details,dict): raise ValueError('Invalid token details')
+            for name,value in details.items():
+                if name.endswith('tokens') and (type(value) is not int or value<0 or value>2**63-1):
+                    raise ValueError('Invalid token detail: '+name)
+    for key,total in (('prompt_tokens_details','prompt_tokens'),('completion_tokens_details','completion_tokens')):
+        for name,value in (usage.get(key) or {}).items():
+            if name.endswith('tokens') and total in usage and value>usage[total]: raise ValueError('Token detail exceeds total')
+    if all(key in usage for key in ('prompt_tokens','completion_tokens','total_tokens')) and usage['total_tokens']!=usage['prompt_tokens']+usage['completion_tokens']:
+        raise ValueError('Inconsistent token totals')
+
+def completion_verified(turn,settings,backend):
+    if backend=='lmstudio': return turn.get('finish_reason') not in ('length','max_tokens') and tool_turn_complete(turn,settings)
+    reason=turn.get('finish_reason')
+    if reason not in ('stop','tool_calls','function_call'): return False
+    return tool_turn_complete(turn,settings)
+
 def infer(ep,model,prompt,settings,cancel):
     if kind(ep)=='lmstudio' and not settings.get('_legacy_openai') and not settings.get('_tool_schema') and not settings.get('_tool_messages') and 'seed' not in settings: return lm_native_infer(ep,model,prompt,settings,cancel)
     oll=ep['type']=='ollama'; start=time.perf_counter(); first=None; end=None; parts=[]; text_size=0; stats={}; usage={}; finish=None
@@ -78,6 +108,8 @@ def infer(ep,model,prompt,settings,cancel):
             d=strict_json(line)
             if not isinstance(d,dict): raise ValueError('Invalid stream event')
             if d.get('error'): raise RuntimeError(str(d['error']))
+            for field in ('timings','stats'):
+                if field in d and d[field] is not None: validate_numeric_telemetry(d[field],{})
             telemetry(d,stats)
             if d.get('model'):
                 if reported_model is not None and reported_model!=d['model']: raise ValueError('Model identity changed during streaming')
@@ -88,6 +120,7 @@ def infer(ep,model,prompt,settings,cancel):
                 token=d.get('message',{}).get('content',''); stats.update({k:v for k,v in d.items() if k.endswith('_duration') or k.endswith('_count')}); finish=d.get('done_reason',finish)
             else:
                 ch=d.get('choices') or []; token=ch[0].get('delta',{}).get('content') or '' if ch else ''; usage.update(d.get('usage') or {}); finish=ch[0].get('finish_reason') or finish if ch else finish
+            validate_numeric_telemetry(stats,usage)
             if not oll and ch:
                 for tc in ch[0].get('delta',{}).get('tool_calls',[]):
                     index=tc.get('index',0)
@@ -328,20 +361,15 @@ def run_queue(stop_worker=None):
                             local=get('model',managed_status().get('model_id')) or {}
                             record['model_identity']={**local,'digest':evidence['content_identity']['digest']}
                         if cancelled(): raise InterruptedError()
-                        record['status']='success'; record['verification']='verified' if evidence['verified'] and urlparse(ep['url']).hostname in ('localhost','127.0.0.1','::1') and record.get('finish_reason') not in ('length','max_tokens') and all(t.get('finish_reason') not in ('length','max_tokens') and (t.get('completion_tokens') is None or t['completion_tokens'] < task['settings'].get('max_tokens',256)) for t in (record.get('turn_metrics') or [record])) else 'incomplete'
+                        record['status']='success'; record['verification']='verified' if evidence['verified'] and urlparse(ep['url']).hostname in ('localhost','127.0.0.1','::1') and completion_verified(record,task['settings'],kind(ep)) and all(completion_verified(t,task['settings'],kind(ep)) for t in (record.get('turn_metrics') or [record])) else 'incomplete'
                     except InterruptedError:
                         record.update(id=rid+':attempt:'+str(uuid.uuid4()),status='interrupted',verification='incomplete',error='Paused, cancelled or application stopped; retry on resume',score=None)
                         put('attempt',record['id'],record); break
                     except Exception as e: record.update(status='error',verification='failed',error=str(e),score=None)
                     finally:
                         stop.set()
-                        if th: th.join(timeout=9)
-                    if th and th.is_alive():
-                        # Never attribute an unfinished probe to this or the next run.
-                        th.join()
-                        record['telemetry']={'scope':'incomplete; sampler did not finish within collection window'}
-                    else:
-                        record['telemetry']=summarize(list(samples)) if ep and urlparse(ep['url']).hostname in ('localhost','127.0.0.1','::1') else {'scope':'remote backend; local hardware telemetry not attributed'}
+                        if th: th.join()
+                    record['telemetry']=summarize(list(samples)) if ep and urlparse(ep['url']).hostname in ('localhost','127.0.0.1','::1') else {'scope':'remote backend; local hardware telemetry not attributed'}
                     with LOCK:
                         if cancelled():
                             record.update(id=rid+':attempt:'+str(uuid.uuid4()),status='interrupted',verification='incomplete',score=None); put('attempt',record['id'],record); break
