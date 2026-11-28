@@ -125,7 +125,41 @@ def aggregate_tool_turns(turns, wall_s):
             'telemetry_scope':'complete tool interaction; rates aggregate backend-reported token durations',
             'turn_metrics':[{k:t.get(k) for k in ('total_s','ttft_s','completion_tokens','prompt_tokens','generation_tps','prompt_tps','finish_reason','reported_model','backend_stats','usage')} for t in turns]}
 
+def chained_tool_test(ep,model,case,settings,cancel):
+    """Execute a two-step dependency using only bounded integer addition."""
+    match=re.fullmatch(r'Use the add tool to add (\d+) and (\d+), then use the add tool again to add its result and (\d+)\. Return only the final integer after both tool results\.',case[1])
+    if not match: raise ValueError('Unrecognized chained benchmark specification')
+    a,b,c=map(int,match.groups())
+    expected=[sorted([a,b]),sorted([a+b,c])]
+    turns=[]; evidence=[]; messages=[{'role':'user','content':case[1]}]
+    start=time.perf_counter(); oll=ep['type']=='ollama'
+    def finish(ok,reason):
+        return {**turns[-1],**aggregate_tool_turns(turns,time.perf_counter()-start),
+                'tool_evidence':{'executed':bool(evidence),'steps':evidence,'messages':messages},
+                'score':int(ok),'scoring':reason}
+    for operands in expected:
+        if cancel(): raise InterruptedError('Cancelled')
+        turn=infer(ep,model,case[1],{**settings,'_tool_schema':TOOL_SCHEMA,'_tool_messages':messages},cancel)
+        turns.append(turn); calls=turn.get('tool_calls',[])
+        if len(calls)!=1: return finish(False,'Exactly one tool call required per step')
+        call=calls[0]
+        try:
+            result=execute_tool(call)
+            args=strict_json(call['arguments'])
+        except (ValueError,TypeError,KeyError):
+            return finish(False,'Invalid tool call rejected')
+        if sorted(args.values())!=operands: return finish(False,'Incorrect dependent tool arguments')
+        evidence.append({'call':call,'result':result})
+        tc={'function':{'name':'add','arguments':args}} if oll else {'id':call['id'],'type':'function','function':{'name':'add','arguments':call['arguments']}}
+        messages.extend([{'role':'assistant','content':turn['response'],'tool_calls':[tc]},
+                         {'role':'tool','content':result,**({'tool_name':'add'} if oll else {'tool_call_id':call['id']})}])
+    if cancel(): raise InterruptedError('Cancelled')
+    turns.append(infer(ep,model,case[1],{**settings,'_tool_messages':messages},cancel))
+    ok=not turns[-1].get('tool_calls') and turns[-1]['response'].strip()==case[2] and evidence[-1]['result']==case[2]
+    return finish(ok,'Two dependent allowlisted calls and final answer verified')
+
 def tool_test(ep,model,case,settings,cancel):
+    if case[1].startswith('Use the add tool to add '): return chained_tool_test(ep,model,case,settings,cancel)
     interaction_start=time.perf_counter()
     first=infer(ep,model,case[1],{**settings,'_tool_schema':TOOL_SCHEMA},cancel); calls=first['tool_calls']
     if len(calls)!=1: return {**first,'tool_evidence':{'executed':False},'score':0,'scoring':'Exactly one tool call required'}
