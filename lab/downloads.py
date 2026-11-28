@@ -1,5 +1,7 @@
 """Explicit downloads from pinned catalog entries into lab-managed storage."""
 import hashlib
+import os
+import stat
 import re
 import shutil
 import threading
@@ -16,6 +18,36 @@ def digest(path,cancel=lambda:False):
             if cancel(): raise InterruptedError('Checksum cancelled; files retained')
             h.update(chunk)
     return h.hexdigest()
+
+def partial_stamp(path):
+    try:
+        info=path.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or path.is_symlink():
+        raise ValueError('Unsafe partial file')
+    return (info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns,info.st_ctime_ns)
+
+def open_partial(path,expected,offset):
+    """Validate the opened inode before any truncation or append."""
+    flags=os.O_WRONLY|getattr(os,'O_BINARY',0)|getattr(os,'O_NOFOLLOW',0)
+    if expected is None: flags|=os.O_CREAT|os.O_EXCL
+    if partial_stamp(path)!=expected: raise ValueError('Partial changed before download')
+    fd=os.open(path,flags,0o600)
+    try:
+        info=os.fstat(fd)
+        actual=partial_stamp(path)
+        stamp=(info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns,info.st_ctime_ns)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or actual!=stamp or (expected is not None and stamp!=expected):
+            raise ValueError('Unsafe or changed partial file')
+        if offset:
+            if info.st_size!=offset: raise ValueError('Resume offset changed')
+            os.lseek(fd,offset,os.SEEK_SET)
+        else: os.ftruncate(fd,0)
+        return os.fdopen(fd,'wb')
+    except BaseException:
+        os.close(fd)
+        raise
 
 def allowed_download_url(url):
     u=urlparse(url)
@@ -75,13 +107,14 @@ def download_model(model, progress=lambda event: None, cancel=lambda: False):
             if final.exists():
                 if final.stat().st_size==item['size'] and digest(final,cancel)==item['sha256'].lower(): continue
                 raise ValueError('Existing destination failed verification; will not overwrite')
-            offset=partial.stat().st_size if partial.exists() else 0
+            stamp=partial_stamp(partial)
+            offset=stamp[2] if stamp else 0
             if offset>item['size'] or (offset==item['size'] and digest(partial,cancel)!=item['sha256'].lower()):
                 raise ValueError('Invalid partial file; explicit reset required: '+partial.name)
-            pending.append((item,final,partial,offset))
-        if shutil.disk_usage(root).free<sum(i['size']-o for i,_,_,o in pending):
+            pending.append((item,final,partial,offset,stamp))
+        if shutil.disk_usage(root).free<sum(i['size']-o for i,_,_,o,_ in pending):
             raise ValueError('Insufficient disk space')
-        for item,final,partial,offset in pending:
+        for item,final,partial,offset,stamp in pending:
             if cancel(): raise InterruptedError('Download cancelled; partial retained')
             progress({'file':final.name,'received':offset,'size':item['size']})
             if offset<item['size']:
@@ -96,18 +129,25 @@ def download_model(model, progress=lambda event: None, cancel=lambda: False):
                         offset=0
                         if shutil.disk_usage(root).free+(partial.stat().st_size if partial.exists() else 0)<item['size']: raise ValueError('Insufficient disk space for restart')
                     else: raise ValueError('Unexpected download status')
-                    with partial.open('ab' if offset else 'wb') as f:
+                    with open_partial(partial,stamp,offset) as f:
                         for chunk in r.iter_content(1024*1024):
                             if cancel(): raise InterruptedError('Download cancelled; partial retained')
                             if offset+len(chunk)>item['size']: raise ValueError('Download exceeds expected size')
                             f.write(chunk); offset+=len(chunk)
                             progress({'file':final.name,'received':offset,'size':item['size']})
-            if partial.stat().st_size!=item['size'] or digest(partial,cancel)!=item['sha256'].lower():
+            verified_stamp=partial_stamp(partial)
+            if not verified_stamp or verified_stamp[2]!=item['size'] or digest(partial,cancel)!=item['sha256'].lower():
                 raise ValueError('Incomplete download or checksum mismatch; partial retained')
             if cancel(): raise InterruptedError('Download cancelled; partial retained')
+            if partial_stamp(partial)!=verified_stamp: raise ValueError('Partial changed during checksum verification')
             # Atomic no-clobber publication. A competing destination is never overwritten.
             try: final.hardlink_to(partial)
             except FileExistsError: raise ValueError('Destination appeared during download; will not overwrite')
+            if final.is_symlink() or partial.is_symlink() or not final.samefile(partial) or final.stat().st_nlink!=2:
+                raise ValueError('Publication identity changed; inspect retained files')
+            published=final.stat()
+            if (published.st_dev,published.st_ino,published.st_size,published.st_mtime_ns)!=verified_stamp[:4]:
+                raise ValueError('Published file differs from verified identity')
             partial.unlink()
             progress({'file':final.name,'received':item['size'],'size':item['size'],'verified':True})
         result={'directory':str(root),'revision':revision,'verified':True,'files':[str(root/Path(i['name']).name) for i in files]}
