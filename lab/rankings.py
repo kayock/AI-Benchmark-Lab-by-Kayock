@@ -68,7 +68,7 @@ def task_binding(job,index,task,run):
         return 'mismatch'
     return 'verified' if all(key in run for key in expected) else 'legacy-missing'
 
-def builtin_coverage(tasks,mode,trials=None):
+def builtin_coverage(tasks,mode,trials=None,order_seed=None):
     from .suite import CASES_V2
     if mode not in ('quick','standard','extended'): return False
     expected=[next(c for c in CASES_V2 if c[0]==cat) for cat in ('math','coding','debugging','logic','instruction','context','tool_execution')] if mode=='quick' else CASES_V2
@@ -79,7 +79,8 @@ def builtin_coverage(tasks,mode,trials=None):
         by_trial[trial].append(list(t['case']))
     if trials is not None and (type(trials) is not int or trials<1 or sorted(by_trial)!=list(range(trials*(3 if mode=='extended' else 1)))): return False
     if sorted(by_trial)!=list(range(len(by_trial))): return False
-    return bool(by_trial) and all(cases==[list(c) for c in expected] for cases in by_trial.values())
+    if order_seed is not None and (type(order_seed) is not int or not 0<=order_seed<=2**32-1): return False
+    return bool(by_trial) and all(cases==[list(c) for _,c in (sorted(enumerate(expected),key=lambda pair:fingerprint(['case-order-v1',order_seed,trial,pair[0],list(pair[1])])) if order_seed is not None else enumerate(expected))] for trial,cases in by_trial.items())
 
 
 def efficiency_metrics(items):
@@ -140,7 +141,7 @@ def leaderboard_data(jobs,runs):
             cache_turns=[interaction_cache_classes(r) for r in rs]
             cache_fractions=[interaction_cache_fractions(r) for r in rs]
             cache_ok=all(c!='unknown' for turns in cache_turns for c in turns)
-            suite_ok=builtin_coverage(tasks,job.get('mode'),job.get('trials'))
+            suite_ok=builtin_coverage(tasks,job.get('mode'),job.get('trials'),job.get('order_seed'))
             qualified=identity_ok and cache_ok and suite_ok and binding_ok
             qualification={'identity_digest':identity_ok,'cache_observed':cache_ok,'builtin_suite_coverage':suite_ok,'task_binding':binding_ok}
             # Strict comparison cohort: actual identical full test coverage, requested settings, effective config, runtime family, hardware and protocol version.
@@ -159,7 +160,7 @@ def leaderboard_data(jobs,runs):
                 return {**efficiency_metrics(items),'unique_scored_cases':len(case_means),'case_macro_accuracy':statistics.mean(case_means) if case_means else None,'repeated_cases':len(repeat_ranges),'mean_repeat_score_range':statistics.mean(repeat_ranges) if repeat_ranges else None,'generation_tps_iqr':statistics.quantiles(speeds,n=4,method='inclusive')[2]-statistics.quantiles(speeds,n=4,method='inclusive')[0] if len(speeds)>=4 and len(speeds)==len(eligible) else None,'agent_interaction_median_s':statistics.median(agent_times) if agent_times and all(finite_number(t) for t in agent_times) else None,'tool_interaction_median_s':statistics.median(tool_times) if tool_times and all(finite_number(t) for t in tool_times) else None,'accuracy':sum(scores)/len(scores) if scores else None,'scored':len(scores),'generation_tps':statistics.median(speeds) if eligible and len(speeds)==len(eligible) else None,'speed_samples':len(speeds),'speed_eligible':len(eligible),'ttft_s':statistics.median(latencies) if eligible and len(latencies)==len(eligible) else None,'observed_visible_chars_per_wall_s':statistics.median([r['observed_visible_chars_per_wall_s'] for r in eligible]) if eligible and all(finite_number(r.get('observed_visible_chars_per_wall_s')) for r in eligible) else None,'runs':len(items)}
             categories={c:metrics([r for r in rs if r['category']==c]) for c in sorted({r['category'] for r in rs})}
             optimization_cohort=fingerprint({'cases':cases,'sampling':{k:v for k,v in settings.items() if k not in CONTROLS},'hardware':next(iter(hw)),'backend':rs[0]['runtime']['backend'],'runtime_build_identity':builds[0],'endpoint':ep,'endpoint_url':rs[0].get('endpoint_url'),'model':model,'version':rs[0].get('version','0.2.0'),'identity':next(iter(identities)),'cache_classes':cache_classes,'cache_turns':cache_turns,'qualification':qualification,'protocols':[r.get('protocol') for r in rs]})
-            output.append(dict(qualification=qualification,ranking_eligible=qualified,suite_mode=job.get('mode','legacy'),optimization_cohort=optimization_cohort,model=model,endpoint=ep,config=config,hardware=next(iter(hw)),cohort=cohort,job=job['id'],settings=settings,**metrics(rs),categories=categories,verification='verified' if qualified else 'observational',runtime=rs[0]['runtime']['applied'],cache_classes=cache_classes,cache_turns=cache_turns,cache_fractions=cache_fractions,model_revision_evidence=rs[0].get('model_revision_evidence',{})))
+            output.append(dict(qualification=qualification,ranking_eligible=qualified,suite_mode=job.get('mode','legacy'),order_seed=job.get('order_seed'),order_policy=job.get('order_policy','legacy'),optimization_cohort=optimization_cohort,model=model,endpoint=ep,config=config,hardware=next(iter(hw)),cohort=cohort,job=job['id'],settings=settings,**metrics(rs),categories=categories,verification='verified' if qualified else 'observational',runtime=rs[0]['runtime']['applied'],cache_classes=cache_classes,cache_turns=cache_turns,cache_fractions=cache_fractions,model_revision_evidence=rs[0].get('model_revision_evidence',{})))
     return sorted(output,key=lambda r:(r['cohort'],-(r['accuracy'] if r['accuracy'] is not None else -1)))
 def csv_runs(runs):
     fields=['id','job','model','endpoint','category','difficulty','verification','status','score','ttft_s','generation_tps','prompt_tps','completion_tokens','prompt_tokens','total_s','load_s','prompt','response','expected','scoring','error','settings','runtime','telemetry']; buf=io.StringIO(); w=csv.DictWriter(buf,fieldnames=fields,extrasaction='ignore'); w.writeheader()

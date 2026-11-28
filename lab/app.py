@@ -154,6 +154,11 @@ def queue(body:dict):
         if BACKEND_OPERATION.is_set() or not EXPERIMENT_DONE.is_set(): raise HTTPException(409,'Backend operation in progress')
         return _queue(body)
 
+def ordered_suite(suite,seed,trial):
+    """Stable seeded ordering, identical across targets; no global RNG state."""
+    if seed is None: return list(suite)
+    return [case for i,case in sorted(enumerate(suite),key=lambda pair:fingerprint(['case-order-v1',seed,trial,pair[0],list(pair[1])]))]
+
 def _queue(body:dict):
     targets=body.get('targets',[]); settings=body.get('settings',{}); mode=body.get('mode','quick'); trials=body.get('trials',1); custom=body.get('cases',[])
     if not isinstance(targets,list) or not targets or type(trials)!=int or not 1<=trials<=20 or mode not in ('quick','standard','extended','custom') or not isinstance(settings,dict): raise HTTPException(400,'Targets and 1–20 trials required')
@@ -161,6 +166,8 @@ def _queue(body:dict):
     if not suite or any(not isinstance(c,(list,tuple)) or len(c)!=3 or not isinstance(c[0],str) or not isinstance(c[1],str) or not c[1] or (c[2] is not None and not isinstance(c[2],str)) for c in suite): raise HTTPException(400,'Invalid cases')
     if any(len(c[1])>1_000_000 or (c[2] is not None and len(c[2])>100_000) for c in suite): raise HTTPException(400,'Case exceeds size limit')
     if len(targets)*len(suite)*trials*(3 if mode=='extended' else 1)>20000: raise HTTPException(400,'Queue too large')
+    order_seed=body.get('order_seed')
+    if order_seed is not None and (type(order_seed) is not int or not 0<=order_seed<=2**32-1): raise HTTPException(400,'Invalid order_seed')
     tasks=[]
     for t in targets:
         if not isinstance(t,dict) or not isinstance(t.get('endpoint'),str) or not get('endpoint',t.get('endpoint')) or not isinstance(t.get('model'),str) or not t['model'] or not isinstance(t.get('settings',{}),dict): raise HTTPException(400,'Unknown target')
@@ -170,9 +177,9 @@ def _queue(body:dict):
             try: require_owned(ep)
             except ValueError as exc: raise HTTPException(409,str(exc))
         for trial in range(trials*(3 if mode=='extended' else 1)):
-            for case in suite: tasks.append(dict(endpoint=t['endpoint'],model=t['model'],case=case,settings=validate_settings({**settings,**t.get('settings',{})}),trial=trial,endpoint_fingerprint=fingerprint(get('endpoint',t['endpoint']))))
+            for case in ordered_suite(suite,order_seed,trial): tasks.append(dict(endpoint=t['endpoint'],model=t['model'],case=case,settings=validate_settings({**settings,**t.get('settings',{})}),trial=trial,endpoint_fingerprint=fingerprint(get('endpoint',t['endpoint']))))
     if len(tasks)>20000: raise HTTPException(400,'Queue too large')
-    jid=str(uuid.uuid4()); job=dict(id=jid,status='queued',tasks=tasks,created=now(),version=VERSION,mode=mode,trials=trials,epoch=0); put('job',jid,job); WAKE.set(); return job
+    jid=str(uuid.uuid4()); job=dict(id=jid,status='queued',tasks=tasks,created=now(),version=VERSION,mode=mode,trials=trials,epoch=0,order_seed=order_seed,order_policy='case-order-v1' if order_seed is not None else 'canonical-v1'); put('job',jid,job); WAKE.set(); return job
 @app.post('/api/optimization')
 def optimization(body:dict):
     ep=get('endpoint',body.get('endpoint')); model=body.get('model'); matrix=body.get('matrix'); base=body.get('settings',{})
@@ -185,7 +192,7 @@ def optimization(body:dict):
     if len({fingerprint(x) for x in configs})!=len(configs): raise HTTPException(400,'Duplicate optimization settings')
     # Hold the worker lock until the optimization flag is persisted; no inference can begin unverified.
     with LOCK:
-        job=queue({'mode':body.get('mode','quick'),'trials':body.get('trials',1),'targets':[{'endpoint':ep['id'],'model':model,'settings':c} for c in configs]})
+        job=queue({'mode':body.get('mode','quick'),'trials':body.get('trials',1),'order_seed':body.get('order_seed'),'targets':[{'endpoint':ep['id'],'model':model,'settings':c} for c in configs]})
         job['optimization']=True; put('job',job['id'],job)
     return job
 @app.get('/api/jobs')
