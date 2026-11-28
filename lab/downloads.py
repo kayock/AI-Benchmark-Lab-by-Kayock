@@ -15,7 +15,7 @@ def digest(path):
         for chunk in iter(lambda:f.read(1024*1024),b''): h.update(chunk)
     return h.hexdigest()
 
-def download_model(model):
+def download_model(model, progress=lambda event: None, cancel=lambda: False):
     if model.get('source')!='huggingface' or model.get('incomplete_shards') or not model.get('files'):
         raise ValueError('Complete discovered Hugging Face model required')
     revision=model.get('revision') or ''
@@ -44,11 +44,14 @@ def download_model(model):
                 if final.stat().st_size==item['size'] and digest(final)==item['sha256'].lower(): continue
                 raise ValueError('Existing destination failed verification; will not overwrite')
             offset=partial.stat().st_size if partial.exists() else 0
-            if offset>item['size']: raise ValueError('Partial file larger than expected')
+            if offset>item['size'] or (offset==item['size'] and digest(partial)!=item['sha256'].lower()):
+                raise ValueError('Invalid partial file; explicit reset required: '+partial.name)
             pending.append((item,final,partial,offset))
         if shutil.disk_usage(root).free<sum(i['size']-o for i,_,_,o in pending):
             raise ValueError('Insufficient disk space')
         for item,final,partial,offset in pending:
+            if cancel(): raise InterruptedError('Download cancelled; partial retained')
+            progress({'file':final.name,'received':offset,'size':item['size']})
             if offset<item['size']:
                 headers={'Accept-Encoding':'identity'}
                 if offset: headers['Range']=f'bytes={offset}-'
@@ -63,11 +66,15 @@ def download_model(model):
                     else: raise ValueError('Unexpected download status')
                     with partial.open('ab' if offset else 'wb') as f:
                         for chunk in r.iter_content(1024*1024):
+                            if cancel(): raise InterruptedError('Download cancelled; partial retained')
                             if offset+len(chunk)>item['size']: raise ValueError('Download exceeds expected size')
                             f.write(chunk); offset+=len(chunk)
+                            progress({'file':final.name,'received':offset,'size':item['size']})
             if partial.stat().st_size!=item['size'] or digest(partial)!=item['sha256'].lower():
                 raise ValueError('Incomplete download or checksum mismatch; partial retained')
+            if cancel(): raise InterruptedError('Download cancelled; partial retained')
             partial.rename(final)
+            progress({'file':final.name,'received':item['size'],'size':item['size'],'verified':True})
         result={'directory':str(root),'revision':revision,'verified':True,'files':[str(root/Path(i['name']).name) for i in files]}
         core.put('model',model['id'],{**model,'download_evidence':result,'local_present':True})
         return result
