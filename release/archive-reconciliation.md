@@ -11,3 +11,5 @@ Text-agent capability: integrated as a separate agent_text category with 12 dete
 Function synthesis: independently integrated as coding_synthesis, four hidden-input function tasks, bounded AST interpretation, explicit call/statement allowlists and operation/iteration limits. Existing expression evaluator retained. Historical byte equivalence is not claimed.
 
 Download history and standalone shutdown: integrated persistent transfer journal and generation-scoped cooperative launcher/stop scripts. Existing partial files and data lock preserved. Installer CI now tests the actual stop scripts. Historical byte equivalence not claimed.
+
+Ollama residency experiments integrated with exact tag/digest readback, explicit selected-model unload confirmation, alias detection, before/after context evidence, cancellation and persistent history. LM Studio and llama.cpp router residency controls remain pending. Real runtime qualification outstanding.

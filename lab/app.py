@@ -401,6 +401,25 @@ def managed_experiment(body:dict):
     finally:
         EXPERIMENT_DONE.set()
 
+@app.post('/api/experiments/ollama')
+def ollama_experiment(body:dict):
+    from .experiments import ollama_residency
+    if body.get('confirm') is not True or not isinstance(body.get('endpoint'),str) or not isinstance(body.get('model'),str):
+        raise HTTPException(400,'Explicit confirmation, endpoint and exact model required')
+    ep=get('endpoint',body['endpoint'])
+    if not ep or kind(ep)!='ollama' or ep.get('type')!='ollama': raise HTTPException(400,'Ollama endpoint required')
+    settings=validate_settings(body.get('settings',{}))
+    if set(settings)-{'context','max_tokens','temperature','timeout','seed'}: raise HTTPException(400,'Unsupported experiment settings')
+    with LOCK:
+        if not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')):
+            raise HTTPException(409,'Experiment requires idle queue')
+        EXPERIMENT_CANCEL.clear()
+        EXPERIMENT_DONE.clear()
+    try:
+        return ollama_residency(ep,body['model'],settings,body.get('prompt','Return only the number 4.'),allow_unload=body.get('allow_unload') is True,cancel=EXPERIMENT_CANCEL.is_set)
+    except ValueError as exc: raise HTTPException(400,str(exc))
+    finally: EXPERIMENT_DONE.set()
+
 @app.post('/api/managed/experiment/cancel')
 def cancel_experiment():
     with LOCK:

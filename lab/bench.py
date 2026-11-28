@@ -49,7 +49,9 @@ def infer(ep,model,prompt,settings,cancel):
     for k in ('num_gpu','num_thread','num_batch','seed'):
         if k in settings: opts[k]=settings[k]
     payload={'model':model,'messages':[{'role':'user','content':prompt}],'stream':True}
-    if oll: payload['options']=opts
+    if oll:
+        payload['options']=opts
+        if '_keep_alive' in settings: payload['keep_alive']=settings['_keep_alive']
     else: payload.update(temperature=opts['temperature'],max_tokens=opts['num_predict']); payload['stream_options']={'include_usage':True}
     if kind(ep)=='llamacpp': payload['cache_prompt']=False
     if 'seed' in settings and not oll: payload['seed']=settings['seed']
