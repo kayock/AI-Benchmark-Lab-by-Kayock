@@ -61,7 +61,6 @@ MAX_JSON_BYTES=8*1024*1024
 
 def bounded_json(response,limit=MAX_JSON_BYTES,deadline=None):
     """Read at most the allowed decompressed bytes and reject ambiguous JSON."""
-    import json,math
     # Legacy lightweight test doubles do not implement the requests body interface.
     if not isinstance(response,requests.Response):
         return response.json()
@@ -74,6 +73,10 @@ def bounded_json(response,limit=MAX_JSON_BYTES,deadline=None):
         if len(data)+len(chunk)>limit: raise ValueError('JSON response exceeds size limit')
         data.extend(chunk)
     checkpoint()
+    return strict_metadata_json(data)
+
+def strict_metadata_json(data):
+    import json,math
     def pairs(items):
         result={}
         for key,value in items:

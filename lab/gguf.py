@@ -1,7 +1,7 @@
 """Read a bounded GGUF metadata prefix; never download entire weights.
 GGUF v2/v3 little-endian scalar metadata only. Tensor payload is never read.
 """
-import struct, io, re, math
+import struct, io, re, math, time
 import requests
 from urllib.parse import urlparse
 LIMIT=2*1024*1024
@@ -47,12 +47,25 @@ def read_remote(url):
     parsed=urlparse(url)
     if parsed.scheme!='https' or parsed.hostname!='huggingface.co' or '/resolve/' not in parsed.path: raise ValueError('Not a verified Hugging Face file URL')
     from .downloads import open_download
-    with open_download(url,{'Range':f'bytes=0-{LIMIT-1}','Accept-Encoding':'identity'},lambda:False) as r:
+    # Retain existing connect/read timeouts; bound elapsed collection at read boundaries.
+    deadline=time.monotonic()+60
+    def checkpoint():
+        if time.monotonic()>deadline: raise TimeoutError('GGUF metadata deadline exceeded')
+        return False
+    with open_download(url,{'Range':f'bytes=0-{LIMIT-1}','Accept-Encoding':'identity'},checkpoint) as r:
         r.raise_for_status()
         if r.status_code not in (200,206): raise ValueError('Unexpected metadata response')
-        data=r.raw.read(LIMIT)
+        data=bytearray()
+        while len(data)<LIMIT:
+            checkpoint()
+            chunk=r.raw.read(min(8192,LIMIT-len(data)))
+            checkpoint()
+            if not chunk: break
+            data.extend(chunk)
     return parse_prefix(data)
 
 def architecture(info):
-    a=info.get('general.architecture'); p=(a+'.') if a else ''
+    a=info.get('general.architecture')
+    if not isinstance(a,str) or not a.strip(): a=None
+    p=(a+'.') if a else ''
     return {'model_type':a,'num_hidden_layers':info.get(p+'block_count'),'num_attention_heads':info.get(p+'attention.head_count'),'num_key_value_heads':info.get(p+'attention.head_count_kv'),'hidden_size':info.get(p+'embedding_length'),'head_dim':info.get(p+'attention.key_length'),'value_head_dim':info.get(p+'attention.value_length'),'sliding_window':info.get(p+'attention.sliding_window'),'max_position_embeddings':info.get(p+'context_length')}
