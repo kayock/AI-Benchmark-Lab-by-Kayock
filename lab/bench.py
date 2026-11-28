@@ -158,7 +158,40 @@ def chained_tool_test(ep,model,case,settings,cancel):
     ok=not turns[-1].get('tool_calls') and turns[-1]['response'].strip()==case[2] and evidence[-1]['result']==case[2]
     return finish(ok,'Two dependent allowlisted calls and final answer verified')
 
+def selection_tool_test(ep,model,case,settings,cancel):
+    """Select among bounded pure integer tools; recover from an injected transient error."""
+    match=re.fullmatch(r'Select the correct tool to (multiply|subtract) (\d+) (?:by|from) (\d+)\. (Normal execution|Retry once if the tool returns a transient error)\. Return only the final integer\.',case[1])
+    if not match: raise ValueError('Invalid selection benchmark specification')
+    operation,x,y,mode=match.groups(); x,y=int(x),int(y)
+    expected={'a':x,'b':y} if operation=='multiply' else {'a':y,'b':x}
+    retry=mode.startswith('Retry')
+    schema=TOOL_SCHEMA+[
+        {'type':'function','function':{'name':name,'description':description,'parameters':{'type':'object','properties':{'a':{'type':'integer'},'b':{'type':'integer'}},'required':['a','b'],'additionalProperties':False}}}
+        for name,description in [('multiply','Return a times b'),('subtract','Return a minus b')]]
+    turns=[]; steps=[]; messages=[{'role':'user','content':case[1]}]; start=time.perf_counter(); oll=ep['type']=='ollama'
+    def finish(ok,reason):
+        return {**turns[-1],**aggregate_tool_turns(turns,time.perf_counter()-start),'tool_evidence':{'executed':any(s.get('status')=='success' for s in steps),'steps':steps},'score':int(ok),'scoring':reason}
+    for i in range(2 if retry else 1):
+        if cancel(): raise InterruptedError('Cancelled')
+        t=infer(ep,model,case[1],{**settings,'_tool_schema':schema,'_tool_messages':messages},cancel); turns.append(t)
+        calls=t.get('tool_calls',[])
+        if len(calls)!=1: return finish(False,'One tool call required')
+        call=calls[0]
+        try: args=strict_json(call['arguments'])
+        except (ValueError,KeyError,TypeError): return finish(False,'Invalid arguments')
+        if call.get('name')!=operation or not same_json(args,expected):
+            return finish(False,'Wrong tool or arguments')
+        transient=retry and i==0
+        result='ERROR: transient failure; retry the same call' if transient else str(args['a']*args['b'] if operation=='multiply' else args['a']-args['b'])
+        steps.append({'call':call,'result':result,'status':'injected_transient_error' if transient else 'success'})
+        tc={'function':{'name':operation,'arguments':args}} if oll else {'id':call['id'],'type':'function','function':{'name':operation,'arguments':call['arguments']}}
+        messages.extend([{'role':'assistant','content':t['response'],'tool_calls':[tc]},{'role':'tool','content':result,**({'tool_name':operation} if oll else {'tool_call_id':call['id']})}])
+    if cancel(): raise InterruptedError('Cancelled')
+    turns.append(infer(ep,model,case[1],{**settings,'_tool_messages':messages},cancel))
+    return finish(not turns[-1].get('tool_calls') and turns[-1]['response'].strip()==case[2] and steps[-1]['result']==case[2],'Tool selection, arguments, recovery and final answer checked')
+
 def tool_test(ep,model,case,settings,cancel):
+    if case[1].startswith('Select the correct tool to '): return selection_tool_test(ep,model,case,settings,cancel)
     if case[1].startswith('Use the add tool to add '): return chained_tool_test(ep,model,case,settings,cancel)
     interaction_start=time.perf_counter()
     first=infer(ep,model,case[1],{**settings,'_tool_schema':TOOL_SCHEMA},cancel); calls=first['tool_calls']
