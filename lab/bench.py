@@ -1,6 +1,6 @@
 import re, statistics
 from .core import *
-from .adapters import kind, prepare, after, telemetry, lm_native_infer
+from .adapters import kind, prepare, after, telemetry, lm_native_infer, unload_owned_lm_instance
 from .suite import CASES_V2, DIFFICULTY
 from .upgrade import hardware_key
 from urllib.parse import urlparse
@@ -159,6 +159,13 @@ def run_queue(stop_worker=None):
                 job['status']='running'; epoch=job.get('epoch',0); put('job',jid,job)
             def cancelled():
                 j=get('job',jid); return stop_worker.is_set() or j['status']!='running' or j.get('epoch',0)!=epoch
+            owned_instances={}
+            active_config=None
+            def release_owned():
+                for key,(endpoint,owned) in list(owned_instances.items()):
+                    for instance in list(owned):
+                        unload_owned_lm_instance(endpoint,instance,owned)
+                    del owned_instances[key]
             try:
                 for i,task in enumerate(job['tasks']):
                     if cancelled(): break
@@ -172,9 +179,18 @@ def run_queue(stop_worker=None):
                     try:
                         if not ep: raise ValueError('Endpoint missing')
                         if task.get('endpoint_fingerprint') and fingerprint(ep)!=task['endpoint_fingerprint']: raise ValueError('Endpoint changed since queue creation; submit a new job')
+                        if job.get('optimization') and kind(ep)=='lmstudio':
+                            config_key=fingerprint([ep,task['model'],task['settings']])
+                            if active_config!=config_key:
+                                release_owned()
+                                active_config=config_key
                         th=threading.Thread(target=sample,args=(stop,samples),daemon=True); th.start()
                         runtime_settings={**task['settings'],**({'require_verified':True} if job.get('optimization') else {})}
                         evidence=prepare(ep,task['model'],runtime_settings); record['runtime']=evidence
+                        if job.get('optimization') and kind(ep)=='lmstudio' and evidence.get('created_instance'):
+                            key=fingerprint(ep)
+                            if key not in owned_instances: owned_instances[key]=(ep,set())
+                            owned_instances[key][1].add(evidence['created_instance'])
                         if job.get('optimization') and not evidence['verified']: raise ValueError('Requested optimization settings could not be verified before inference')
                         if cancelled(): raise InterruptedError()
                         effective_settings={**task['settings'],**({'_legacy_openai':True} if evidence.get('legacy_openai') else {})}
@@ -202,10 +218,17 @@ def run_queue(stop_worker=None):
                         if cancelled():
                             record.update(id=rid+':attempt:'+str(uuid.uuid4()),status='interrupted',verification='incomplete',score=None); put('attempt',record['id'],record); break
                         put('run',rid,record)
+                release_owned()
                 with LOCK:
                     if not cancelled():
                         current=get('job',jid); results=[get('run',jid+':'+str(i)) for i in range(len(job['tasks']))]; current['status']='completed' if all(r and r.get('status')=='success' for r in results) else 'error'; current['failed_tasks']=sum(not r or r.get('status')!='success' for r in results); put('job',jid,current)
             except Exception as e:
+                cleanup_error=None
+                try: release_owned()
+                except Exception as cleanup: cleanup_error=str(cleanup)
                 with LOCK:
-                    if not cancelled():
-                        current=get('job',jid); current.update(status='error',error=str(e)); put('job',jid,current)
+                    current=get('job',jid)
+                    if current:
+                        if not cancelled(): current.update(status='error',error=str(e))
+                        if cleanup_error: current['cleanup_error']=cleanup_error
+                        put('job',jid,current)
