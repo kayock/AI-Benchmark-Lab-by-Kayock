@@ -110,6 +110,14 @@ def prepare(ep,model,settings):
     elif set(requested)-{'context'}: raise ValueError('Generic endpoint cannot apply requested hardware settings')
     return evidence
 
+def ollama_runtime_version(ep):
+    try:
+        data=fetch(ep,'/api/version')
+        value=data.get('version') if isinstance(data,dict) else None
+        return value if isinstance(value,str) and 0<len(value)<=128 and value.strip()==value else None
+    except (requests.RequestException,ValueError,OSError):
+        return None
+
 def valid_ollama_digest(value):
     import re
     return isinstance(value,str) and bool(re.fullmatch(r'(?:sha256:)?[a-fA-F0-9]{64}',value))

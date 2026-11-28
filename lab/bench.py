@@ -161,10 +161,16 @@ def summarize(samples):
     for s in samples:
         for g in s['gpus']:
             d=gpu.setdefault(g['id'],{'name':g['name']})
-            for k in ('used_mib','utilization','temperature','watts'):
+            for k in ('used_mib','utilization','temperature','watts','graphics_clock_mhz','memory_clock_mhz','power_limit_watts'):
                 v=g.get(k)
-                if v is not None: d['peak_'+k]=max(v,d.get('peak_'+k,v))
-    return {'samples':len(samples),'peak_system_ram_used':max((s['ram_total']-s['ram_free'] for s in samples),default=None),'peak_cpu_percent':max((s['cpu_percent'] for s in samples),default=None),'per_gpu':gpu,'scope':'whole local system, not remote backend or isolated model process'}
+                if type(v) in (int,float) and math.isfinite(v) and v>=0:
+                    d['peak_'+k]=max(v,d.get('peak_'+k,v))
+                    d['min_'+k]=min(v,d.get('min_'+k,v))
+            if type(g.get('thermal_throttle_active')) is bool:
+                d['thermal_throttle_samples']=d.get('thermal_throttle_samples',0)+1
+                d['thermal_throttle_active_samples']=d.get('thermal_throttle_active_samples',0)+int(g['thermal_throttle_active'])
+    frequencies=[s['cpu_frequency_mhz'] for s in samples if type(s.get('cpu_frequency_mhz')) in (int,float) and math.isfinite(s['cpu_frequency_mhz']) and s['cpu_frequency_mhz']>0]
+    return {'cpu_frequency_samples':len(frequencies),'min_cpu_frequency_mhz':min(frequencies,default=None),'peak_cpu_frequency_mhz':max(frequencies,default=None),'samples':len(samples),'peak_system_ram_used':max((s['ram_total']-s['ram_free'] for s in samples),default=None),'peak_cpu_percent':max((s['cpu_percent'] for s in samples),default=None),'per_gpu':gpu,'scope':'whole local system, not remote backend or isolated model process'}
 LOCK=threading.RLock(); WAKE=threading.Event(); WORKER_ACTIVE=threading.Event()
 TOOL_SCHEMA=[{'type':'function','function':{'name':'add','description':'Add two integers','parameters':{'type':'object','properties':{'a':{'type':'integer'},'b':{'type':'integer'}},'required':['a','b'],'additionalProperties':False}}}]
 def execute_tool(call):
@@ -349,6 +355,9 @@ def run_queue(stop_worker=None):
                             from .managed import status as managed_status
                             local=get('model',managed_status().get('model_id')) or {}
                             record['model_identity']={**local,'digest':evidence['content_identity']['digest']}
+                        if kind(ep)=='ollama':
+                            from .adapters import ollama_runtime_version
+                            record['runtime_version_before']=ollama_runtime_version(ep)
                         effective_settings={**task['settings'],**({'_legacy_openai':True} if evidence.get('legacy_openai') else {})}
                         if case[0]=='tool_execution': record.update(tool_test(ep,evidence['model'],case,effective_settings,cancelled))
                         elif case[0]=='agent_text':
@@ -357,6 +366,12 @@ def run_queue(stop_worker=None):
                         else:
                             record.update(infer(ep,evidence['model'],case[1],effective_settings,cancelled)); record['score'],record['scoring']=score(case,record['response'])
                         record['runtime']=after(ep,evidence['model'],task['settings'],evidence)
+                        if kind(ep)=='ollama':
+                            record['runtime_version_after']=ollama_runtime_version(ep)
+                            before=record['runtime_version_before']; after_version=record['runtime_version_after']
+                            if before is not None and after_version is not None and before!=after_version: evidence['verified']=False
+                            record['runtime_build_identity']=before if before is not None and before==after_version else None
+                        elif kind(ep)=='llamacpp': record['runtime_build_identity']=evidence.get('build_info')
                         record['endpoint_url']=ep['url']
                         record['measurement_scope']='complete tool interaction; runtime setup load reported separately' if case[0] in ('tool_execution','agent_text') else 'inference request; runtime setup load reported separately'
                         record['protocol']='text-agent-json-v1' if case[0]=='agent_text' else 'lmstudio-native-v1' if kind(ep)=='lmstudio' and not evidence.get('legacy_openai') and case[0]!='tool_execution' and 'seed' not in task['settings'] else 'ollama-chat' if kind(ep)=='ollama' else 'openai-chat'

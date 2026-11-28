@@ -69,6 +69,35 @@ def gpu_memory_scope(vendor,vram_total,visible_vram=None,gtt_total=None):
         return 'reported-vram'
     return 'unknown'
 
+def cpu_frequency_mhz():
+    try:
+        freq=psutil.cpu_freq()
+        value=freq.current if freq else None
+        return num(str(value)) if value is not None and value>0 else None
+    except (OSError,ValueError,NotImplementedError,AttributeError):
+        return None
+
+def nvidia_clock_evidence(gpus):
+    """Optional independent query; older drivers retain basic GPU discovery."""
+    if not gpus: return
+    out=command(['nvidia-smi','--query-gpu=uuid,clocks.current.graphics,clocks.current.memory,power.limit,clocks_throttle_reasons.active','--format=csv,noheader,nounits'])
+    if not out: return
+    by_id={g['id']:g for g in gpus if g.get('source')=='nvidia-smi'}
+    for line in out.splitlines():
+        parts=[x.strip() for x in line.split(',')]
+        if len(parts)!=5 or parts[0] not in by_id: continue
+        g=by_id[parts[0]]
+        for key,value in zip(('graphics_clock_mhz','memory_clock_mhz','power_limit_watts'),parts[1:4]):
+            n=num(value)
+            if n is not None and n>=0: g[key]=n
+        try:
+            mask=int(parts[4],16) if parts[4].lower().startswith('0x') else None
+            if mask is not None and mask>=0:
+                g['clock_event_mask']=mask
+                # NVIDIA SW thermal slowdown (0x20), HW thermal slowdown (0x40).
+                g['thermal_throttle_active']=bool(mask & 0x60)
+        except ValueError: pass
+
 def hardware():
     vm=psutil.virtual_memory(); disk=shutil.disk_usage(ROOT); gpus=[]
     out=command(['nvidia-smi','--query-gpu=index,uuid,name,memory.total,memory.free,memory.used,utilization.gpu,temperature.gpu,power.draw','--format=csv,noheader,nounits'])
@@ -77,6 +106,7 @@ def hardware():
             p=[x.strip() for x in line.split(',')]
             if len(p)!=9: continue
             gpus.append(dict(index=p[0],id=p[1],name=p[2],total_mib=num(p[3]),free_mib=num(p[4]),used_mib=num(p[5]),utilization=num(p[6]),temperature=num(p[7]),watts=num(p[8]),source='nvidia-smi'))
+    nvidia_clock_evidence(gpus)
     if platform.system()=='Linux':
         for p in Path('/sys/class/drm').glob('card[0-9]*'):
             if not p.name[4:].isdigit(): continue
@@ -104,7 +134,7 @@ def hardware():
     if sys.platform.startswith('linux'):
         try: cpu=next(x.split(':',1)[1].strip() for x in Path('/proc/cpuinfo').read_text().splitlines() if x.startswith('model name'))
         except (OSError,StopIteration): pass
-    h=dict(cpu=cpu or platform.machine(),architecture=platform.machine(),cores=psutil.cpu_count(logical=False),threads=psutil.cpu_count(),ram_total=vm.total,ram_free=vm.available,cpu_percent=psutil.cpu_percent(),storage_total=disk.total,storage_free=disk.free,storage_path=str(ROOT),gpus=gpus,capabilities={'CPU':True,'CUDA':True if any(g['source']=='nvidia-smi' for g in gpus) else None,'ROCm':bool(shutil.which('rocminfo')),'Vulkan':bool(shutil.which('vulkaninfo'))},runtime_executables={x:shutil.which(x) for x in ['ollama','llama-server','lms']},timestamp=now())
+    h=dict(cpu=cpu or platform.machine(),architecture=platform.machine(),cores=psutil.cpu_count(logical=False),threads=psutil.cpu_count(),ram_total=vm.total,ram_free=vm.available,cpu_percent=psutil.cpu_percent(),cpu_frequency_mhz=cpu_frequency_mhz(),storage_total=disk.total,storage_free=disk.free,storage_path=str(ROOT),gpus=gpus,capabilities={'CPU':True,'CUDA':True if any(g['source']=='nvidia-smi' for g in gpus) else None,'ROCm':bool(shutil.which('rocminfo')),'Vulkan':bool(shutil.which('vulkaninfo'))},runtime_executables={x:shutil.which(x) for x in ['ollama','llama-server','lms']},timestamp=now())
     return h
 def fingerprint(obj): return hashlib.sha256(json.dumps(obj,sort_keys=True).encode()).hexdigest()
 def endpoint_url(base,path): return base.rstrip('/')+path
