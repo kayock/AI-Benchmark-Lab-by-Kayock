@@ -29,10 +29,38 @@ def layer_split_plan(weights, gpu_kv, layers, capacities):
         remaining-=count
     return allocation if remaining==0 else None
 
+def hybrid_layer_plan(weights, kv, layers, capacities, ram, reserve, placement):
+    """Estimate whole-layer CPU/GPU placement without pooling device memory.
+
+    GPU KV placement uses a conservative single-device plan with all KV on that
+    device; CPU KV placement permits multiple weight devices. Runtime layout
+    and scratch requirements remain unverified.
+    """
+    if type(layers) is not int or layers<=0 or weights<=0: return None
+    per_layer=math.ceil(weights/layers)
+    candidates=[]
+    if placement=='cpu':
+        candidates.append((list(capacities),[0]*len(capacities),kv))
+    elif placement=='gpu':
+        for i,cap in enumerate(capacities):
+            if cap>=kv:
+                candidates.append(([cap-kv if j==i else 0 for j in range(len(capacities))],
+                                   [kv if j==i else 0 for j in range(len(capacities))],0))
+    for available,allocation,cpu_kv in candidates:
+        remaining=layers
+        for i in sorted(range(len(available)),key=lambda i:available[i],reverse=True):
+            count=min(remaining,available[i]//per_layer)
+            allocation[i]+=count*per_layer
+            remaining-=count
+        cpu=remaining*per_layer+cpu_kv+reserve
+        if 0<remaining<layers and cpu<=ram:
+            return {'gpu':allocation,'cpu_bytes':cpu,'cpu_layers':remaining}
+    return None
+
 def estimate(m,h,context=4096,precision='f16',placement='gpu',fallback=None):
     kv=kv_bytes(m,context,precision); source='architecture estimate' if kv is not None else 'manual assumption' if fallback is not None else 'unknown'; kv=kv if kv is not None else fallback
     size=m.get('size'); devices=[g for g in h['gpus'] if g.get('free_mib') is not None and not g.get('shared_memory') and not g.get('integrated')]; free=[max(0,int(g['free_mib']*2**20)) for g in devices]; ram=h['ram_free']; reserve=512*2**20
-    need=None; label='Compatibility unknown'; plan=[]; split=None; cfg=m.get('architecture_config') or {}; cfg=cfg.get('text_config',cfg)
+    need=None; label='Compatibility unknown'; plan=[]; split=None; hybrid=None; cfg=m.get('architecture_config') or {}; cfg=cfg.get('text_config',cfg)
     if isinstance(size,(int,float)) and size>0 and kv is not None and not m.get('incomplete_shards') and not (m.get('sharded') and not m.get('files')):
         weights=math.ceil(size*1.1); gpu_kv=kv if placement=='gpu' else 0; cpu_kv=kv-gpu_kv; need=weights+kv+reserve
         capacities=[max(0,x-reserve) for x in free]; required=weights+gpu_kv
@@ -42,12 +70,12 @@ def estimate(m,h,context=4096,precision='f16',placement='gpu',fallback=None):
             if split is not None: label='Multi-GPU compatible'; plan=split
         if label=='Compatibility unknown':
             if ram>=need and (not capacities or not sum(capacities)): label='CPU compatible'
-            elif capacities and ram>=cpu_kv+reserve and sum(capacities)>=gpu_kv and sum(capacities)+ram-cpu_kv-reserve>=required: label='Hybrid CPU/GPU compatible'
+            elif capacities and (hybrid:=hybrid_layer_plan(weights,kv,cfg.get('num_hidden_layers'),capacities,ram,reserve,placement)) is not None: label='Hybrid CPU/GPU compatible'; plan=hybrid['gpu']
             elif ram>=need: label='CPU compatible'
             elif not any(g.get('free_mib') is None for g in h['gpus']): label='Insufficient resources'
     cfg=m.get('architecture_config') or {}; cfg=cfg.get('text_config',cfg); max_ctx=m.get('max_context') or cfg.get('max_position_embeddings')
-    if isinstance(max_ctx,int) and context>max_ctx: label='Insufficient resources'; plan=[]
-    return dict(model=m,classification=label,estimated_bytes=need,context=context,evidence={'weight_bytes':size,'kv_bytes':kv,'kv_source':source,'precision':precision,'placement':placement,'per_gpu_free_bytes':free,'per_gpu_ids':[g.get('id') for g in devices],'allocation_method':'equal-layer approximation' if split is not None else 'single-device or unverified hybrid estimate','per_gpu_estimated_allocation':plan,'ram_free_bytes':ram,'reserve_per_device':reserve,'model_max_context':max_ctx},note='Estimate only; equal-layer estimates do not establish exact tensor placement, runtime support, scratch buffers or remote hardware capacity; explicitly shared-memory devices are excluded from dedicated VRAM totals.')
+    if isinstance(max_ctx,int) and context>max_ctx: label='Insufficient resources'; plan=[]; hybrid=None; split=None
+    return dict(model=m,classification=label,estimated_bytes=need,context=context,evidence={'weight_bytes':size,'kv_bytes':kv,'kv_source':source,'precision':precision,'placement':placement,'per_gpu_free_bytes':free,'per_gpu_ids':[g.get('id') for g in devices],'allocation_method':'whole-layer hybrid approximation' if hybrid is not None else 'equal-layer approximation' if split is not None else 'single-device estimate or unavailable','per_gpu_estimated_allocation':plan,'estimated_cpu_bytes':hybrid['cpu_bytes'] if hybrid is not None else None,'estimated_cpu_layers':hybrid['cpu_layers'] if hybrid is not None else None,'ram_free_bytes':ram,'reserve_per_device':reserve,'model_max_context':max_ctx},note='Estimate only; equal-layer estimates do not establish exact tensor placement, runtime support, scratch buffers or remote hardware capacity; explicitly shared-memory devices are excluded from dedicated VRAM totals.')
 def ranked_recommendations(models,h,runs,task,context,precision,placement,fallback,jobs=None):
     from .rankings import leaderboard_data
     groups=leaderboard_data(jobs or [],runs) if jobs else []

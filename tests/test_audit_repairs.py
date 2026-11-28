@@ -13,3 +13,17 @@ def test_checksum_cancellation(tmp_path):
     p=tmp_path/'weights.gguf'; p.write_bytes(b'fixture')
     with pytest.raises(InterruptedError): digest(p,lambda:True)
     assert p.read_bytes()==b'fixture'
+
+from lab.upgrade import hybrid_layer_plan
+
+def test_hybrid_rejects_fractional_gpu_pool():
+    assert hybrid_layer_plan(100,0,10,[9,9],90,0,'cpu') is None
+
+def test_hybrid_cpu_kv_and_whole_layers():
+    result=hybrid_layer_plan(100,20,10,[35,25],75,5,'cpu')
+    assert result=={'gpu':[30,20],'cpu_bytes':75,'cpu_layers':5}
+
+def test_hybrid_gpu_kv_reserved_on_single_device():
+    assert hybrid_layer_plan(100,30,10,[20,20],100,0,'gpu') is None
+    result=hybrid_layer_plan(100,30,10,[55,25],85,5,'gpu')
+    assert result=={'gpu':[50,0],'cpu_bytes':85,'cpu_layers':8}

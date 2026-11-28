@@ -123,8 +123,10 @@ def test_lm_load_and_verify_readback():
     ep={'id':'lmstudio','type':'openai','url':'http://localhost/v1'}; cfg={'context_length':8192,'flash_attention':True,'offload_kv_cache_to_gpu':False}; before={'models':[{'key':'m','loaded_instances':[]}]}; after={'models':[{'key':'m','loaded_instances':[{'id':'instance','config':cfg}]}]}
     with patch('lab.adapters.fetch',side_effect=[before,after,after]),patch('lab.adapters.post',return_value={'instance_id':'instance','load_time_seconds':1.5}) as post:
         e=adapters.prepare(ep,'m',{'context':8192,'flash_attention':True,'offload_kv_cache_to_gpu':False}); assert e['verified'] and e['load_s']==1.5 and e['model']=='instance'; assert post.call_args.args[2]['context_length']==8192; assert adapters.after(ep,'instance',{},e)['verified']
-    with patch('lab.adapters.fetch',side_effect=[before,before]),patch('lab.adapters.post',return_value={'instance_id':'instance'}):
+    with patch('lab.adapters.fetch',side_effect=[before,before,before]),patch('lab.adapters.post',return_value={'instance_id':'instance'}) as post:
         with pytest.raises(ValueError,match='did not verify'): adapters.prepare(ep,'m',{'context':8192})
+        assert post.call_args.args[1]=='/api/v1/models/unload'
+        assert post.call_args.args[2]=={'instance_id':'instance'}
 
 def test_llama_context_readback_and_unsupported_control():
     ep={'id':'llamacpp','type':'openai','url':'http://localhost/v1'}; data={'data':[{'id':'m'}]}; props={'default_generation_settings':{'n_ctx':4096}}
