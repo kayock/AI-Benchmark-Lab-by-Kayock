@@ -71,7 +71,10 @@ def test_suite_size_and_keys():
     assert all(bench.score(c[:3],c[2])[0]==1 for c in SUITE)
     for cat,prompt,expected,difficulty in SUITE:
         if cat=='tool_execution':
-            if prompt.startswith('Use the add tool to add '):
+            if prompt.startswith('Select the correct tool to '):
+                x,y=map(int,re.findall(r'\d+',prompt))
+                assert int(expected)==(x*y if 'multiply' in prompt else y-x)
+            elif prompt.startswith('Use the add tool to add '):
                 a,b,c=map(int,re.findall(r'\d+',prompt)); assert int(expected)==a+b+c
             else:
                 a,b=map(int,re.search(r'sum of (\d+) and (\d+)',prompt).groups()); assert int(expected)==a+b
@@ -312,3 +315,30 @@ def test_dependent_tool_execution():
         assert f.call_count==2
     with patch('lab.bench.infer',return_value=final):
         assert bench.tool_test({'type':'openai'},'fixture',case,{},lambda:False)['score']==0
+
+
+@pytest.mark.parametrize('operation', ['multiply','subtract'])
+@pytest.mark.parametrize('retry', [False,True])
+def test_tool_selection_and_recovery(operation,retry):
+    case=next(c for c in CASES_V2 if c[1].startswith('Select the correct tool to '+operation) and ('Retry once' in c[1])==retry)
+    x,y=map(int,re.findall(r'\d+',case[1]))
+    a,b=(x,y) if operation=='multiply' else (y,x)
+    def turn(i):
+        return {'response':'','tool_calls':[{'id':str(i),'name':operation,'arguments':json.dumps({'a':a,'b':b})}]}
+    final={'response':case[2],'tool_calls':[]}
+    turns=[turn(1)]+([turn(2)] if retry else [])+[final]
+    with patch('lab.bench.infer',side_effect=turns) as f:
+        result=bench.tool_test({'type':'openai'},'fixture',case,{},lambda:False)
+        assert result['score']==1 and result['interaction_turns']==len(turns)
+        steps=result['tool_evidence']['steps']
+        assert steps[-1]['status']=='success'
+        if retry:
+            assert steps[0]['status']=='injected_transient_error'
+            assert steps[0]['result'].startswith('ERROR:')
+        assert f.call_args.args[3]['_tool_messages'][-1]['content']==case[2]
+    bad=turn(1); bad['tool_calls'][0]['name']='add'
+    with patch('lab.bench.infer',return_value=bad):
+        assert bench.tool_test({'type':'openai'},'fixture',case,{},lambda:False)['score']==0
+    if retry:
+        with patch('lab.bench.infer',side_effect=[turn(1),final]):
+            assert bench.tool_test({'type':'openai'},'fixture',case,{},lambda:False)['score']==0
