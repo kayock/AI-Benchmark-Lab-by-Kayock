@@ -92,7 +92,12 @@ def test_managed_arguments_loopback_and_no_shell():
     with pytest.raises(ValueError): managed.arguments('llama-server','a',80,8192,4)
     with pytest.raises(ValueError): managed.arguments('llama-server','a',18081,8192,-1)
 
-def test_managed_stop_only_owned_child(monkeypatch):
+def test_managed_stop_only_owned_child(monkeypatch,tmp_path):
+    from lab import core
+    monkeypatch.setattr(core,'ROOT',tmp_path)
+    monkeypatch.setattr(core,'DB',tmp_path/'managed.sqlite3')
+    monkeypatch.setattr(managed,'STATE',{})
+    core.init()
     child=Mock(); child.poll.return_value=None
     monkeypatch.setattr(managed,'CHILD',child)
     managed.stop()
