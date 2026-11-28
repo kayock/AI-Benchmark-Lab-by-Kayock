@@ -47,7 +47,7 @@ def test_recommendation_evidence():
     assert ranked_recommendations([a,b,c],H,[],'coding',4096,'f16','gpu',None)[0]['model']['name']=='a'
     assert ranked_recommendations([a,b,c],H,[],'tools',4096,'f16','gpu',None)[0]['model']['name']=='b'
     run={'verification':'verified','model':'b','endpoint':'e','hardware':H,'settings':{'context':4096},'category':'coding','score':1,'generation_tps':30}
-    assert ranked_recommendations([a,b],H,[run],'coding',4096,'f16','gpu',None)[0]['model']['name']=='b'
+    assert ranked_recommendations([a,b],H,[run],'coding',4096,'f16','gpu',None)[0]['model']['name']=='a'  # incomplete single case cannot override capability evidence
     run['verification']='simulated'; assert ranked_recommendations([a,b],H,[run],'coding',4096,'f16','gpu',None)[0]['model']['name']=='a'
 
 def test_shards_and_pinned_sources():
@@ -198,7 +198,7 @@ def test_http_queue_concurrency_and_failure(fake_http):
             return c.post('/api/jobs',json={'mode':'custom','targets':[{'endpoint':'f','model':model}],'cases':[['math','2+2','4']]}).json()['id']
         with ThreadPoolExecutor(max_workers=3) as pool: ids=list(pool.map(lambda _:submit(),range(3)))
         failed=submit('failure')
-        wait_until(lambda: all(core.get('job',i)['status']=='completed' for i in ids+[failed])); assert state['max_active']==1 and state['requests']==3
+        wait_until(lambda: all(core.get('job',i)['status']=='completed' for i in ids) and core.get('job',failed)['status']=='error'); assert state['max_active']==1 and state['requests']==3
         rs=core.rows('run'); assert len(rs)==4 and sum(r['verification']=='verified' for r in rs)==3; assert core.get('run',failed+':0')['verification']=='failed'; assert len(c.get('/api/leaderboard').json())==3
         assert c.get('/api/export.csv').status_code==200
 
@@ -216,7 +216,7 @@ def test_http_pause_resume_cancel(fake_http):
 def test_restart_recovery_and_legacy_data():
     core.put('endpoint','old',{'id':'old','type':'ollama','url':'http://127.0.0.1:9999'}); core.put('run','old-run',{'id':'old-run','status':'success','settings':{'context':1024}}); core.put('job','old-job',{'id':'old-job','status':'running','tasks':[]}); core.put('settings','main',{'custom':True})
     with TestClient(app,base_url='http://127.0.0.1') as c:
-        assert core.get('job','old-job')['status']=='paused'; assert core.get('settings','main')['custom']; assert c.get('/api/runs').json()[0]['id']=='old-run'; assert c.get('/api/leaderboard').json()==[]; assert c.get('/api/version').json()=={'version':'0.2.0'}
+        assert core.get('job','old-job')['status']=='paused'; assert core.get('settings','main')['custom']; assert c.get('/api/runs').json()[0]['id']=='old-run'; assert c.get('/api/leaderboard').json()==[]; assert c.get('/api/version').json()=={'version':'0.2.1'}
         assert c.post('/api/jobs',json={'targets':[{'endpoint':'old','model':'m','settings':{'_tool_messages':[]}}]}).status_code==400
 
 
@@ -260,3 +260,16 @@ def test_llama_router_load_readback():
 def test_speed_requires_complete_metric_coverage():
     t={'endpoint':'e','model':'m','settings':{},'case':['math','2+2','4'],'trial':0}; j={'id':'j','status':'completed','tasks':[t,{**t,'trial':1}]}; r={'status':'success','verification':'verified','hardware':H,'runtime':{'applied':{},'backend':'ollama'},'category':'math','score':1,'generation_tps':7}
     output=leaderboard_data([j],[{**r,'id':'j:0'},{**r,'id':'j:1','generation_tps':None}])[0]; assert output['accuracy']==1 and output['generation_tps'] is None and output['speed_samples']==1
+
+@pytest.mark.parametrize('expected,answer',[('{"count":1}','{"count":true}'),('[1]','[true]'),('{"a":1}','{"a":0,"a":1}'),('{"a":1}','{"a":NaN}')])
+def test_strict_json_regression(expected,answer):
+    assert bench.score(('json','p',expected),answer)[0]==0
+
+def test_credentials_and_inventory(monkeypatch):
+    monkeypatch.setenv('UNRELATED_SECRET','not-for-lab')
+    with pytest.raises(ValueError): core.headers({'key_env':'UNRELATED_SECRET'})
+    monkeypatch.setenv('LAB_API_KEY_TEST','explicit')
+    assert core.headers({'key_env':'LAB_API_KEY_TEST'})=={'Authorization':'Bearer explicit'}
+    core.put('model','e:old',{'id':'e:old','endpoint':'e','installed':True})
+    core.reconcile_inventory({'id':'e'},[])
+    assert core.get('model','e:old')['installed'] is False

@@ -37,20 +37,34 @@ def estimate(m,h,context=4096,precision='f16',placement='gpu',fallback=None):
     cfg=m.get('architecture_config') or {}; cfg=cfg.get('text_config',cfg); max_ctx=m.get('max_context') or cfg.get('max_position_embeddings')
     if isinstance(max_ctx,int) and context>max_ctx: label='Insufficient resources'; plan=[]
     return dict(model=m,classification=label,estimated_bytes=need,context=context,evidence={'weight_bytes':size,'kv_bytes':kv,'kv_source':source,'precision':precision,'placement':placement,'per_gpu_free_bytes':free,'per_gpu_estimated_allocation':plan,'ram_free_bytes':ram,'reserve_per_device':reserve,'model_max_context':max_ctx},note='Estimate only; tensor granularity, runtime support, scratch buffers and remote hardware are not verified.')
-def ranked_recommendations(models,h,runs,task,context,precision,placement,fallback):
+def ranked_recommendations(models,h,runs,task,context,precision,placement,fallback,jobs=None):
+    from .rankings import leaderboard_data
+    groups=leaderboard_data(jobs or [],runs) if jobs else []
+    candidates=[g for g in groups if g.get('hardware')==hardware_key(h) and g.get('scored',0)>=5 and g['settings'].get('context',4096)==context and g['settings'].get('kv_precision','f16')==precision and g['settings'].get('kv_placement','gpu' if g['settings'].get('offload_kv_cache_to_gpu',True) else 'cpu')==placement]
+    # Select one common comparison cohort by coverage, not by winning score.
+    from collections import defaultdict
+    cohorts=defaultdict(list)
+    for g in candidates: cohorts[g['cohort']].append(g)
+    common=max(cohorts.values(),key=lambda gs:(len({(g['endpoint'],g['model']) for g in gs}),min(g['scored'] for g in gs)),default=[])
+
     cats=TASK_CATEGORIES[task]; out=[]
     for m in models:
         r=estimate(m,h,context,precision,placement,fallback); tags=set(str(t).lower() for t in (m.get('tags') or [])); evidence=[]
         # Only explicit catalog tags, not name-based guesses.
         aliases={'coding':{'code','code-generation','text-to-code'},'math':{'math','mathematics'},'tools':{'tool-calling','function-calling'},'agent':{'agent','agentic'},'conversation':{'conversational','chat'},'assistant':{'conversational','chat'},'context':{'long-context'},'science':{'science'},'creative':{'creative-writing'}}
         matched=sorted(tags & aliases.get(task,set())); evidence.extend('Source tag: '+t for t in matched)
-        local=[x for x in runs if x.get('verification')=='verified' and x.get('model')==m.get('name') and x.get('endpoint')==m.get('endpoint') and hardware_key(x.get('hardware',{}))==hardware_key(h) and x.get('settings',{}).get('context',4096)==context and (not m.get('digest') or m['digest']==x.get('model_revision_evidence',{}).get('digest')) and (not cats or x.get('category') in cats)]
-        scores=[x['score'] for x in local if x.get('score') is not None]; speeds=[x['generation_tps'] for x in local if x.get('generation_tps') is not None]; acc=sum(scores)/len(scores) if scores else None; speed=statistics.median(speeds) if speeds else None
-        evidence.append(f'{len(scores)} locally scored matching cases; accuracy {acc}' if scores else 'No matching local scored evidence')
+        eligible=[g for g in common if g['model']==m.get('name') and g['endpoint']==m.get('endpoint') and m.get('digest') and m['digest']==g.get('model_revision_evidence',{}).get('digest')]
+        # A missing strong model digest is not proof of identity.
+        group=eligible[0] if eligible else None
+        selected=[v for k,v in group['categories'].items() if not cats or k in cats] if group else []
+        count=sum(v['scored'] for v in selected)
+        acc=sum(v['accuracy']*v['scored'] for v in selected if v['accuracy'] is not None)/count if count>=5 else None
+        speed=group['generation_tps'] if group and group['speed_samples']>=5 else None
+        evidence.append(f'{count} comparable scored cases; accuracy {acc}' if count else 'No comparable digest-verified local evidence')
         if speed is not None: evidence.append(f'Median reported generation speed: {speed:.2f} tok/s')
         fit={'Full GPU compatible':4,'Multi-GPU compatible':3,'Hybrid CPU/GPU compatible':2,'CPU compatible':1,'Compatibility unknown':0,'Insufficient resources':-1}[r['classification']]
         rank=(fit>=1, speed is not None if task=='speed' else acc is not None, (speed or 0) if task=='speed' else (acc or 0),len(matched),fit,-(m.get('size') or 10**15))
-        r.update(workload=task,capability_evidence=evidence,local_accuracy=acc,local_speed=speed,local_cases=len(scores)); out.append((rank,r))
+        r.update(workload=task,capability_evidence=evidence,local_accuracy=acc,local_speed=speed,local_cases=count); out.append((rank,r))
     return [r for _,r in sorted(out,key=lambda x:x[0],reverse=True)]
 
 def group_shards(repo,detail,config=None):

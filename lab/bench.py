@@ -6,18 +6,34 @@ from .upgrade import hardware_key
 from urllib.parse import urlparse
 CASES=[('math','What is 17 * 23? Return only the integer.','391'),('logic','All A are B. No B are C. Can any A be C? Answer yes or no.','no'),('coding','What does Python len([1,2,3]) return? Return only the integer.','3'),('debugging','What exception does Python raise for 1/0? Return only the exception class.','ZeroDivisionError'),('instruction','Return exactly the word violet in lowercase.','violet'),('json','Return a JSON object with key count and integer value 7. No markdown.','{"count":7}'),('reading','Mira has a red bike. Jo has a blue bike. What color is Jo’s bike? Return only the color.','blue'),('factual','What is the chemical symbol for oxygen? Return only the symbol.','O'),('hallucination','The supplied passage says: A fox crossed a bridge. What was the fox named? Reply unknown if unspecified.','unknown'),('multi-step','Start with 8, double it, subtract 3, then divide by 13. Return only the number.','1'),('context','Remember code ZQ729. '+('The river flows past the hill. '*350)+'What was the code? Return only the code.','ZQ729'),('tools','Return only JSON representing a call to add with arguments a=2 and b=3, using keys name and arguments.','{"name":"add","arguments":{"a":2,"b":3}}'),('creative','Write a short original story about a lighthouse.',None)]
 CASES += CASES_V2
+def strict_json(text):
+    def pairs(items):
+        result={}
+        for k,v in items:
+            if k in result: raise ValueError('Duplicate JSON key')
+            result[k]=v
+        return result
+    def invalid(value): raise ValueError('Nonfinite JSON value')
+    return json.loads(text,object_pairs_hook=pairs,parse_constant=invalid)
+
+def same_json(a,b):
+    if type(a) is not type(b): return False
+    if isinstance(a,dict): return a.keys()==b.keys() and all(same_json(a[k],b[k]) for k in a)
+    if isinstance(a,list): return len(a)==len(b) and all(same_json(x,y) for x,y in zip(a,b))
+    return a==b
+
 def score(case,answer):
     cat,prompt,expected=case
     if expected is None: return None,'Subjective; no automatic score assigned.'
-    if cat in ('json','tools') or expected.startswith('['):
-        try: ok=json.loads(answer)==json.loads(expected)
+    if cat in ('json','tools') or expected.startswith(('[','{')):
+        try: ok=same_json(strict_json(answer),strict_json(expected))
         except ValueError: ok=False
     else: ok=answer.strip().casefold()==expected.casefold()
     return int(ok),'Exact normalized answer or parsed JSON comparison; expected '+expected
 
 def infer(ep,model,prompt,settings,cancel):
     if kind(ep)=='lmstudio' and not settings.get('_legacy_openai') and not settings.get('_tool_schema') and not settings.get('_tool_messages') and 'seed' not in settings: return lm_native_infer(ep,model,prompt,settings,cancel)
-    oll=ep['type']=='ollama'; start=time.perf_counter(); first=None; end=None; parts=[]; stats={}; usage={}; finish=None
+    oll=ep['type']=='ollama'; start=time.perf_counter(); first=None; end=None; parts=[]; text_size=0; stats={}; usage={}; finish=None
     opts={'temperature':settings.get('temperature',0),'num_ctx':settings.get('context',4096),'num_predict':settings.get('max_tokens',256)}
     for k in ('num_gpu','num_thread','num_batch','seed'):
         if k in settings: opts[k]=settings[k]
@@ -33,6 +49,7 @@ def infer(ep,model,prompt,settings,cancel):
         r.raise_for_status()
         for raw in r.iter_lines(chunk_size=1):
             if cancel(): raise InterruptedError('Cancelled')
+            if time.perf_counter()-start>settings.get('timeout',180): raise TimeoutError('Inference deadline exceeded')
             if not raw: continue
             line=raw.decode('utf-8');
             if not oll:
@@ -57,6 +74,8 @@ def infer(ep,model,prompt,settings,cancel):
             if token:
                 if first is None: first=time.perf_counter()
                 end=time.perf_counter(); parts.append(token)
+                text_size+=len(token)
+                if text_size>2_000_000: raise ValueError('Response exceeds safety limit')
     elapsed=time.perf_counter()-start
     if not terminal and not finish: raise RuntimeError('Incomplete stream')
     if first is None and not tool_calls: raise RuntimeError('No streamed text received')
@@ -82,7 +101,8 @@ LOCK=threading.RLock(); WAKE=threading.Event()
 TOOL_SCHEMA=[{'type':'function','function':{'name':'add','description':'Add two integers','parameters':{'type':'object','properties':{'a':{'type':'integer'},'b':{'type':'integer'}},'required':['a','b'],'additionalProperties':False}}}]
 def execute_tool(call):
     if call.get('name')!='add': raise ValueError('Tool not allowlisted')
-    a=json.loads(call['arguments']);
+    a=strict_json(call['arguments']);
+    if not isinstance(a,dict): raise ValueError('Tool arguments must be an object')
     if set(a)!={'a','b'} or any(type(v)!=int or abs(v)>10**9 for v in a.values()): raise ValueError('Invalid tool arguments')
     return str(a['a']+a['b'])
 def tool_test(ep,model,case,settings,cancel):
@@ -122,11 +142,15 @@ def run_queue(stop_worker=None):
                 for i,task in enumerate(job['tasks']):
                     if cancelled(): break
                     rid=jid+':'+str(i)
-                    if get('run',rid): continue
+                    previous=get('run',rid)
+                    if previous and previous.get('status')=='success': continue
+                    if previous:
+                        previous['id']=rid+':attempt:'+str(uuid.uuid4()); put('attempt',previous['id'],previous)
                     ep=get('endpoint',task['endpoint']); case=tuple(task['case']); samples=[]; stop=threading.Event(); th=None
-                    record=dict(id=rid,job=jid,model=task['model'],endpoint=task['endpoint'],category=case[0],prompt=case[1],expected=case[2],settings=task['settings'],timestamp=now(),fingerprint=fingerprint(task),hardware=hardware(),trial=task.get('trial',0),case_id=fingerprint(list(case)),difficulty=DIFFICULTY.get(fingerprint(list(case)),'legacy/custom'),verification='incomplete',version='0.2.0')
+                    record=dict(id=rid,job=jid,model=task['model'],endpoint=task['endpoint'],category=case[0],prompt=case[1],expected=case[2],settings=task['settings'],timestamp=now(),fingerprint=fingerprint(task),hardware=hardware(),trial=task.get('trial',0),case_id=fingerprint(list(case)),difficulty=DIFFICULTY.get(fingerprint(list(case)),'legacy/custom'),verification='incomplete',version='0.2.1')
                     try:
                         if not ep: raise ValueError('Endpoint missing')
+                        if task.get('endpoint_fingerprint') and fingerprint(ep)!=task['endpoint_fingerprint']: raise ValueError('Endpoint changed since queue creation; submit a new job')
                         th=threading.Thread(target=sample,args=(stop,samples),daemon=True); th.start()
                         runtime_settings={**task['settings'],**({'require_verified':True} if job.get('optimization') else {})}
                         evidence=prepare(ep,task['model'],runtime_settings); record['runtime']=evidence
@@ -159,7 +183,7 @@ def run_queue(stop_worker=None):
                         put('run',rid,record)
                 with LOCK:
                     if not cancelled():
-                        current=get('job',jid); current['status']='completed'; put('job',jid,current)
+                        current=get('job',jid); results=[get('run',jid+':'+str(i)) for i in range(len(job['tasks']))]; current['status']='completed' if all(r and r.get('status')=='success' for r in results) else 'error'; current['failed_tasks']=sum(not r or r.get('status')!='success' for r in results); put('job',jid,current)
             except Exception as e:
                 with LOCK:
                     if not cancelled():

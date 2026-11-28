@@ -62,8 +62,20 @@ def hardware():
     return h
 def fingerprint(obj): return hashlib.sha256(json.dumps(obj,sort_keys=True).encode()).hexdigest()
 def endpoint_url(base,path): return base.rstrip('/')+path
+def valid_key_env(name):
+    import re
+    return isinstance(name,str) and (name=='LAB_UNUSED_KEY' or bool(re.fullmatch(r'LAB_API_KEY_[A-Z0-9_]{1,64}',name)))
 def headers(ep):
-    key=os.environ.get(ep.get('key_env','LAB_UNUSED_KEY'),''); return {'Authorization':'Bearer '+key} if key else {}
+    name=ep.get('key_env','LAB_UNUSED_KEY')
+    if not valid_key_env(name): raise ValueError('Use an explicitly configured LAB_API_KEY_* variable')
+    key=os.environ.get(name,'') if name!='LAB_UNUSED_KEY' else ''
+    return {'Authorization':'Bearer '+key} if key else {}
+def reconcile_inventory(ep,result):
+    ids={m['id'] for m in result}
+    for m in rows('model'):
+        if m.get('endpoint')==ep['id'] and m.get('installed') and m['id'] not in ids:
+            put('model',m['id'],{**m,'installed':False,'inventory_missing':now()})
+    return result
 def fetch(ep,path):
     r=requests.get(endpoint_url(ep['url'],path),headers=headers(ep),timeout=20); r.raise_for_status(); return r.json()
 def installed(ep):

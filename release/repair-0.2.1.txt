@@ -1,0 +1,4 @@
+0.2.1 correctness repair
+Executed: python -m pytest -q — 38 passed in 2.35s (Linux, simulated inference fixtures).
+Not completed: tensor-level allocation, optimization unload/cold-warm isolation, stronger identity for non-digest backends, hard cancellation of stalled requests, advanced sandboxed coding and tool workflows, telemetry/UI scaling and full platform qualification.
+Original 0.2.0 release evidence retained for provenance.

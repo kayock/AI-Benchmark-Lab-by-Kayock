@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1
+
+- Type-sensitive JSON scoring, duplicate-key and nonfinite rejection.
+- Recommendations require completed comparable cohorts and matching backend digests, not isolated scores.
+- Failed jobs are retryable; retain failed attempts and reject endpoint changes during queued runs.
+- Restrict credential environment references; reconcile installed inventory after successful scans and deletions.
+- Check streaming elapsed deadlines and bound accumulated response text; configure local port with LAB_PORT.
+- 38 tests passed; live models and hardware remain unverified.
+
 ## 0.2.0
 
 - Upgraded the supplied 0.1.0 source in place; retained the original SQLite table, app architecture, install/start scripts and original tests.

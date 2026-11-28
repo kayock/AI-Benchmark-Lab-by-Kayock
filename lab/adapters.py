@@ -113,18 +113,21 @@ def inventory_v2(ep):
     return result
 
 def lm_native_infer(ep,model,prompt,settings,cancel):
-    base=root(ep); start=time.perf_counter(); first=None; text=[]; stats=None; load=None; ended=False; instance=None
+    base=root(ep); start=time.perf_counter(); first=None; text=[]; text_size=0; stats=None; load=None; ended=False; instance=None
     payload={'model':model,'input':prompt,'stream':True,'store':False,'temperature':settings.get('temperature',0),'max_output_tokens':settings.get('max_tokens',256)}
     with requests.post(endpoint_url(base['url'],'/api/v1/chat'),headers=headers(ep),json=payload,stream=True,timeout=(10,settings.get('timeout',180))) as r:
         r.raise_for_status()
         for raw in r.iter_lines(chunk_size=1):
             if cancel(): raise InterruptedError()
+            if time.perf_counter()-start>settings.get('timeout',180): raise TimeoutError('Inference deadline exceeded')
             if not raw or not raw.startswith(b'data:'): continue
             d=json.loads(raw[5:]); t=d.get('type')
             if t=='error': raise RuntimeError(str(d))
             if t=='chat.start': instance=d.get('model_instance_id')
             if t=='message.delta':
                 v=d.get('content',''); text.append(v)
+                text_size+=len(v)
+                if text_size>2_000_000: raise ValueError('Response exceeds safety limit')
                 if v and first is None: first=time.perf_counter()
             if t=='model_load.end': load=d.get('load_time_seconds')
             if t=='chat.end':

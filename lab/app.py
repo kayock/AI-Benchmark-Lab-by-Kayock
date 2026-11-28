@@ -22,7 +22,7 @@ async def lifespan(app):
         finally:
             stop_worker.set(); WAKE.set(); worker.join(timeout=2)
             recover_jobs()
-app=FastAPI(title='AI Benchmark Lab',version='0.2.0',lifespan=lifespan)
+app=FastAPI(title='AI Benchmark Lab',version='0.2.1',lifespan=lifespan)
 @app.middleware('http')
 async def local_guard(request:Request,call_next):
     host=request.headers.get('host','').split(':')[0]
@@ -46,12 +46,13 @@ def add_endpoint(body:dict):
     if u.scheme not in ('http','https') or not u.hostname or u.username or u.password or u.query or u.fragment or t not in ('ollama','openai','lmstudio','llamacpp') or not i: raise HTTPException(400,'Invalid endpoint')
     ep=dict(id=str(i),type='openai' if t in ('lmstudio','llamacpp') else t,url=body['url'],key_env=body.get('key_env','LAB_UNUSED_KEY')); ep['backend']=t if t!='openai' else body.get('backend',{'lmstudio':'lmstudio','llamacpp':'llamacpp'}.get(i,'openai'));
     if ep['backend'] not in ('ollama','openai','lmstudio','llamacpp'): raise HTTPException(400,'Invalid backend adapter')
+    if not valid_key_env(ep['key_env']): raise HTTPException(400,'Invalid credential variable; use LAB_API_KEY_*')
     put('endpoint',i,ep); return ep
 @app.post('/api/installed/{id}')
 def scan(id:str):
     ep=get('endpoint',id)
     if not ep: raise HTTPException(404,'Endpoint not found')
-    return inventory_v2(ep)
+    return reconcile_inventory(ep,inventory_v2(ep))
 @app.get('/api/discover')
 def search(q:str): return discover_v2(q)
 @app.post('/api/model-metadata')
@@ -65,7 +66,7 @@ def models(): return rows('model')
 @app.get('/api/recommend')
 def recommendations(context:int=4096,kv_mib:int|None=None,workload:str='conversation',precision:str='f16',placement:str='gpu'):
     if not 1<=context<=2000000 or (kv_mib is not None and kv_mib<0) or workload not in TASK_CATEGORIES or precision not in PRECISION or placement not in ('cpu','gpu'): raise HTTPException(400,'Invalid recommendation options')
-    return ranked_recommendations(rows('model'),hardware(),rows('run'),workload,context,precision,placement,kv_mib*2**20 if kv_mib is not None else None)
+    return ranked_recommendations(rows('model'),hardware(),rows('run'),workload,context,precision,placement,kv_mib*2**20 if kv_mib is not None else None,jobs=rows('job'))
 @app.get('/api/cases')
 def cases(): return CASES
 def validate_settings(s):
@@ -86,14 +87,15 @@ def queue(body:dict):
     if not isinstance(targets,list) or not targets or type(trials)!=int or not 1<=trials<=20 or mode not in ('quick','standard','extended','custom') or not isinstance(settings,dict): raise HTTPException(400,'Targets and 1–20 trials required')
     suite=[next(c for c in CASES_V2 if c[0]==cat) for cat in ('math','coding','debugging','logic','instruction','context','tool_execution')] if mode=='quick' else CASES_V2 if mode in ('standard','extended') else custom
     if not suite or any(not isinstance(c,(list,tuple)) or len(c)!=3 or not isinstance(c[0],str) or not isinstance(c[1],str) or not c[1] or (c[2] is not None and not isinstance(c[2],str)) for c in suite): raise HTTPException(400,'Invalid cases')
+    if any(len(c[1])>1_000_000 or (c[2] is not None and len(c[2])>100_000) for c in suite): raise HTTPException(400,'Case exceeds size limit')
     if len(targets)*len(suite)*trials*(3 if mode=='extended' else 1)>20000: raise HTTPException(400,'Queue too large')
     tasks=[]
     for t in targets:
         if not isinstance(t,dict) or not isinstance(t.get('endpoint'),str) or not get('endpoint',t.get('endpoint')) or not isinstance(t.get('model'),str) or not t['model'] or not isinstance(t.get('settings',{}),dict): raise HTTPException(400,'Unknown target')
         for trial in range(trials*(3 if mode=='extended' else 1)):
-            for case in suite: tasks.append(dict(endpoint=t['endpoint'],model=t['model'],case=case,settings=validate_settings({**settings,**t.get('settings',{})}),trial=trial))
+            for case in suite: tasks.append(dict(endpoint=t['endpoint'],model=t['model'],case=case,settings=validate_settings({**settings,**t.get('settings',{})}),trial=trial,endpoint_fingerprint=fingerprint(get('endpoint',t['endpoint']))))
     if len(tasks)>20000: raise HTTPException(400,'Queue too large')
-    jid=str(uuid.uuid4()); job=dict(id=jid,status='queued',tasks=tasks,created=now(),version='0.2.0',mode=mode,epoch=0); put('job',jid,job); WAKE.set(); return job
+    jid=str(uuid.uuid4()); job=dict(id=jid,status='queued',tasks=tasks,created=now(),version='0.2.1',mode=mode,epoch=0); put('job',jid,job); WAKE.set(); return job
 @app.post('/api/optimization')
 def optimization(body:dict):
     ep=get('endpoint',body.get('endpoint')); model=body.get('model'); matrix=body.get('matrix'); base=body.get('settings',{})
@@ -124,7 +126,7 @@ def leaderboard():
 @app.get('/api/export.csv')
 def export_csv(): return Response(csv_runs(rows('run')+rows('attempt')),media_type='text/csv',headers={'Content-Disposition':'attachment; filename="benchmark-results.csv"'})
 @app.get('/api/version')
-def version(): return {'version':'0.2.0'}
+def version(): return {'version':'0.2.1'}
 @app.post('/api/ollama/{id}/pull')
 def pull(id:str,body:dict):
     ep=get('endpoint',id)
@@ -138,4 +140,6 @@ def pull(id:str,body:dict):
 def delete(id:str,body:dict):
     ep=get('endpoint',id)
     if not ep or ep['type']!='ollama' or body.get('confirm') is not True or not body.get('model'): raise HTTPException(400,'Confirmed Ollama model required')
-    r=requests.delete(endpoint_url(ep['url'],'/api/delete'),headers=headers(ep),json={'model':body['model']},timeout=30); r.raise_for_status(); return {'deleted':True}
+    r=requests.delete(endpoint_url(ep['url'],'/api/delete'),headers=headers(ep),json={'model':body['model']},timeout=30); r.raise_for_status(); key=id+':'+body['model']; m=get('model',key)
+    if m: put('model',key,{**m,'installed':False,'inventory_missing':now()})
+    return {'deleted':True}

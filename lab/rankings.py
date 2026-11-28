@@ -4,7 +4,7 @@ from .adapters import CONTROLS
 import statistics, collections, csv, io, math
 
 def leaderboard_data(jobs,runs):
-    byid={r['id']:r for r in runs}; output=[]
+    byid={r['id']:r for r in runs if 'id' in r}; output=[]
     for job in jobs:
         if job.get('status')!='completed': continue
         groups=collections.defaultdict(list)
@@ -21,13 +21,13 @@ def leaderboard_data(jobs,runs):
             # Separate cold/warm or cache-reusing measurements when backend exposes them.
             cache_classes=['unknown' if x is None else 'reused' if x>0 else 'no-reuse' for x in cache]
             # Strict comparison cohort: actual identical full test coverage, requested settings, effective config, runtime family, hardware and protocol version.
-            cohort=fingerprint({'cases':cases,'settings':settings,'hardware':next(iter(hw)),'runtime':next(iter(runtime)),'backend':rs[0]['runtime']['backend'],'version':'0.2.0','endpoint':ep,'endpoint_url':rs[0].get('endpoint_url'),'cache_classes':cache_classes,'protocols':[r.get('protocol') for r in rs]})
+            cohort=fingerprint({'cases':cases,'settings':settings,'hardware':next(iter(hw)),'runtime':next(iter(runtime)),'backend':rs[0]['runtime']['backend'],'version':rs[0].get('version','0.2.0'),'endpoint':ep,'endpoint_url':rs[0].get('endpoint_url'),'cache_classes':cache_classes,'protocols':[r.get('protocol') for r in rs]})
             def metrics(items):
                 scores=[r['score'] for r in items if r.get('score') is not None]
                 eligible=[r for r in items if r.get('category')!='tool_execution']; speeds=[r['generation_tps'] for r in eligible if isinstance(r.get('generation_tps'),(int,float)) and math.isfinite(r['generation_tps']) and r['generation_tps']>0]; latencies=[r['ttft_s'] for r in eligible if isinstance(r.get('ttft_s'),(int,float)) and math.isfinite(r['ttft_s']) and r['ttft_s']>=0]
                 return {'accuracy':sum(scores)/len(scores) if scores else None,'scored':len(scores),'generation_tps':statistics.median(speeds) if eligible and len(speeds)==len(eligible) else None,'speed_samples':len(speeds),'speed_eligible':len(eligible),'ttft_s':statistics.median(latencies) if eligible and len(latencies)==len(eligible) else None,'runs':len(items)}
             categories={c:metrics([r for r in rs if r['category']==c]) for c in sorted({r['category'] for r in rs})}
-            optimization_cohort=fingerprint({'cases':cases,'sampling':{k:v for k,v in settings.items() if k not in CONTROLS},'hardware':next(iter(hw)),'backend':rs[0]['runtime']['backend'],'endpoint':ep,'endpoint_url':rs[0].get('endpoint_url'),'model':model,'version':'0.2.0','identity':next(iter(identities)),'cache_classes':cache_classes,'protocols':[r.get('protocol') for r in rs]})
+            optimization_cohort=fingerprint({'cases':cases,'sampling':{k:v for k,v in settings.items() if k not in CONTROLS},'hardware':next(iter(hw)),'backend':rs[0]['runtime']['backend'],'endpoint':ep,'endpoint_url':rs[0].get('endpoint_url'),'model':model,'version':rs[0].get('version','0.2.0'),'identity':next(iter(identities)),'cache_classes':cache_classes,'protocols':[r.get('protocol') for r in rs]})
             output.append(dict(optimization_cohort=optimization_cohort,model=model,endpoint=ep,config=config,hardware=next(iter(hw)),cohort=cohort,job=job['id'],settings=settings,**metrics(rs),categories=categories,verification='verified',runtime=rs[0]['runtime']['applied'],cache_classes=cache_classes,model_revision_evidence=rs[0].get('model_revision_evidence',{})))
     return sorted(output,key=lambda r:(r['cohort'],-(r['accuracy'] if r['accuracy'] is not None else -1)))
 def csv_runs(runs):
