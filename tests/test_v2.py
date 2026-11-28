@@ -68,7 +68,10 @@ def test_gguf_bounded_parser():
 def test_suite_size_and_keys():
     assert len(SUITE)>=150; assert len({c[1] for c in SUITE})==len(SUITE); assert {c[3] for c in SUITE}=={'easy','medium','hard'}
     assert {'math','coding','debugging','logic','instruction','context','tool_execution'}<=set(c[0] for c in SUITE)
-    assert all(bench.score(c[:3],c[2])[0]==1 for c in SUITE)
+    from lab.code_eval import TASKS
+    for c in SUITE:
+        answer=TASKS[c[2].removeprefix('expression:')][1] if c[0]=='coding_execution' else c[2]
+        assert bench.score(c[:3],answer)[0]==1
     for cat,prompt,expected,difficulty in SUITE:
         if cat=='tool_execution':
             if prompt.startswith('Select the correct tool to '):
