@@ -29,11 +29,16 @@ with tempfile.TemporaryDirectory() as data:
         with urllib.request.urlopen(f'http://127.0.0.1:{port}/api/diagnostics',timeout=5) as r:
             assert json.load(r)['database_counts']['endpoint']==3
         print('Installed application startup and diagnostics passed')
+        stop=['cmd.exe','/d','/c','stop.bat'] if windows else ['sh','stop.sh']
+        subprocess.run(stop,cwd=ROOT,env=env,check=True,timeout=15)
+        assert proc.wait(timeout=30)==0
+        print('Cooperative standalone shutdown passed')
     finally:
-        if windows:
-            import signal
-            proc.send_signal(signal.CTRL_BREAK_EVENT)
-        else: proc.terminate()
+        if proc.poll() is None:
+            if windows:
+                import signal
+                proc.send_signal(signal.CTRL_BREAK_EVENT)
+            else: proc.terminate()
         try: proc.wait(timeout=20)
         except subprocess.TimeoutExpired:
             if windows: subprocess.run(['taskkill','/PID',str(proc.pid),'/T','/F'],check=False)

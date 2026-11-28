@@ -7,7 +7,7 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 ROOT=Path(__file__).resolve().parents[1]
 VERSION=(ROOT/'VERSION').read_text().strip()
 PREFIX='AI-Benchmark-Lab-'+VERSION
-ROOT_FILES={'VERSION','README.md','CHANGELOG.md','COMPLETION.md','LICENSE','config.example.json','constraints.txt','requirements.txt','requirements-dev.txt','pytest.ini','install.sh','install.bat','start.sh','start.bat'}
+ROOT_FILES={'VERSION','README.md','CHANGELOG.md','COMPLETION.md','LICENSE','config.example.json','constraints.txt','requirements.txt','requirements-dev.txt','pytest.ini','install.sh','install.bat','start.sh','start.bat','stop.sh','stop.bat'}
 SOURCE_DIRS={'lab','tests','browser_tests','scripts','static'}
 def permitted(name):
     path=Path(name)

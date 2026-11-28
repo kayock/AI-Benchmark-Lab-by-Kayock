@@ -9,3 +9,5 @@ Pending: text-agent workflow, coding synthesis comparison, launcher/stop scripts
 Text-agent capability: integrated as a separate agent_text category with 12 deterministic tasks, four-turn budget, strictly validated lookup/add actions, aggregate per-turn telemetry and separate protocol identity. Native tool tests remain unchanged. Historical source byte equivalence is not claimed.
 
 Function synthesis: independently integrated as coding_synthesis, four hidden-input function tasks, bounded AST interpretation, explicit call/statement allowlists and operation/iteration limits. Existing expression evaluator retained. Historical byte equivalence is not claimed.
+
+Download history and standalone shutdown: integrated persistent transfer journal and generation-scoped cooperative launcher/stop scripts. Existing partial files and data lock preserved. Installer CI now tests the actual stop scripts. Historical byte equivalence not claimed.

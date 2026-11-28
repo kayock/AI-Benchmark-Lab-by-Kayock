@@ -20,6 +20,7 @@ async def lifespan(app):
     with data_lock():
         init()
         recover_jobs()
+        recover_downloads()
         if not rows('endpoint'):
             for i,t,u in [('ollama','ollama','http://127.0.0.1:11434'),('lmstudio','openai','http://127.0.0.1:1234/v1'),('llamacpp','openai','http://127.0.0.1:8080/v1')]: put('endpoint',i,dict(id=i,type=t,url=u))
         stop_worker=threading.Event(); worker=threading.Thread(target=run_queue,args=(stop_worker,),daemon=True); worker.start()
@@ -270,6 +271,17 @@ DOWNLOAD_STATE={}
 DOWNLOAD_CANCEL=threading.Event()
 DOWNLOAD_THREAD=None
 
+def recover_downloads():
+    with DOWNLOAD_GUARD:
+        DOWNLOAD_STATE.clear()
+        for record in rows('download'):
+            if record.get('status') in ('running','cancelling'):
+                record.update(status='interrupted',finished=now(),error='Application stopped before transfer finished; partial files retained')
+                put('download',record['transfer_id'],record)
+
+def persist_download():
+    put('download',DOWNLOAD_STATE['transfer_id'],dict(DOWNLOAD_STATE))
+
 @app.post('/api/downloads/start')
 def start_download(body:dict):
     global DOWNLOAD_THREAD
@@ -285,9 +297,15 @@ def start_download(body:dict):
             raise HTTPException(409,'A download is already active')
         DOWNLOAD_CANCEL.clear()
         DOWNLOAD_STATE.clear()
-        DOWNLOAD_STATE.update(id=model_id,status='running',progress=None)
+        DOWNLOAD_STATE.update(id=model_id,transfer_id=str(uuid.uuid4()),status='running',progress=None,started=now())
+        persist_download()
+        last_saved=0
         def progress(event):
-            with DOWNLOAD_GUARD: DOWNLOAD_STATE['progress']=event
+            nonlocal last_saved
+            with DOWNLOAD_GUARD:
+                DOWNLOAD_STATE['progress']=event
+                if time.monotonic()-last_saved>=2 or event.get('verified'):
+                    persist_download(); last_saved=time.monotonic()
         def work():
             try:
                 result=download_model(model,progress,DOWNLOAD_CANCEL.is_set)
@@ -296,7 +314,9 @@ def start_download(body:dict):
                 update={'status':'cancelled'}
             except Exception as exc:
                 update={'status':'error','error':str(exc)}
-            with DOWNLOAD_GUARD: DOWNLOAD_STATE.update(update)
+            with DOWNLOAD_GUARD:
+                DOWNLOAD_STATE.update(update,finished=now())
+                persist_download()
         DOWNLOAD_THREAD=threading.Thread(target=work,daemon=True)
         DOWNLOAD_THREAD.start()
         return dict(DOWNLOAD_STATE)
@@ -305,6 +325,14 @@ def start_download(body:dict):
 def download_status():
     with DOWNLOAD_GUARD: return dict(DOWNLOAD_STATE)
 
+@app.get('/api/downloads/history')
+def download_history(limit:int=50,offset:int=0):
+    if not 1<=limit<=200 or not 0<=offset<=10000000: raise HTTPException(400,'Invalid history page')
+    with conn() as c:
+        total=c.execute("SELECT count(*) FROM records WHERE kind='download'").fetchone()[0]
+        records=c.execute("SELECT body FROM records WHERE kind='download' ORDER BY rowid DESC LIMIT ? OFFSET ?",(limit,offset)).fetchall()
+    return {'total':total,'items':[json.loads(r[0]) for r in records],'limit':limit,'offset':offset}
+
 @app.post('/api/downloads/cancel')
 def cancel_download():
     with DOWNLOAD_GUARD:
@@ -312,6 +340,7 @@ def cancel_download():
             raise HTTPException(409,'No active download')
         DOWNLOAD_CANCEL.set()
         DOWNLOAD_STATE['status']='cancelling'
+        persist_download()
         return dict(DOWNLOAD_STATE)
 
 @app.post('/api/downloads/reset')
