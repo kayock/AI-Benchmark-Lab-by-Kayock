@@ -263,7 +263,7 @@ def run_queue(stop_worker=None):
                     previous=get('run',rid)
                     if previous and previous.get('status')=='success': continue
                     if previous:
-                        previous['id']=rid+':attempt:'+str(uuid.uuid4()); put('attempt',previous['id'],previous)
+                        archive_failed_run(rid)
                     ep=get('endpoint',task['endpoint']); case=tuple(task['case']); samples=[]; stop=threading.Event(); th=None
                     record=dict(id=rid,job=jid,model=task['model'],endpoint=task['endpoint'],category=case[0],prompt=case[1],expected=case[2],settings=task['settings'],timestamp=now(),fingerprint=fingerprint(task),hardware=hardware(),trial=task.get('trial',0),case_id=fingerprint(list(case)),difficulty=DIFFICULTY.get(fingerprint(list(case)),'legacy/custom'),verification='incomplete',version=VERSION)
                     try:
@@ -297,7 +297,9 @@ def run_queue(stop_worker=None):
                         record['endpoint_url']=ep['url']
                         record['measurement_scope']='complete tool interaction; runtime setup load reported separately' if case[0] in ('tool_execution','agent_text') else 'inference request; runtime setup load reported separately'
                         record['protocol']='text-agent-json-v1' if case[0]=='agent_text' else 'lmstudio-native-v1' if kind(ep)=='lmstudio' and not evidence.get('legacy_openai') and case[0]!='tool_execution' and 'seed' not in task['settings'] else 'ollama-chat' if kind(ep)=='ollama' else 'openai-chat'
-                        if any(m is not None and m not in (task['model'],evidence['model']) for m in [record.get('reported_model')]+[t.get('reported_model') for t in record.get('turn_metrics',[])]): evidence['verified']=False
+                        if any(m is not None and m not in (task['model'],evidence['model']) for m in [record.get('reported_model')]+[t.get('reported_model') for t in record.get('turn_metrics',[])]):
+                            evidence['verified']=False
+                            raise ValueError('Backend returned unexpected model identity')
                         record['model_revision_evidence']={'model_path':evidence.get('model_path'),'digest':evidence.get('readback',{}).get('digest'),'variant':evidence.get('variant'),'size':evidence.get('model_size'),'build_info':evidence.get('build_info')}
                         record['model_identity']=get('model',ep['id']+':'+task['model']) or {}
                         if cancelled(): raise InterruptedError()

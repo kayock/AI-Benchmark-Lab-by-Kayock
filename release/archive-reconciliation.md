@@ -15,3 +15,5 @@ Download history and standalone shutdown: integrated persistent transfer journal
 Ollama residency experiments integrated with exact tag/digest readback, explicit selected-model unload confirmation, alias detection, before/after context evidence, cancellation and persistent history. LM Studio and llama.cpp router residency controls remain pending. Real runtime qualification outstanding.
 
 LM Studio and llama.cpp router residency experiments integrated: explicit load timing separated from inference, initially unloaded model required, runtime readback on each request, persistent experiment records. LM Studio cleanup limited to newly returned instance IDs; router remains resident. Mock regression coverage added; actual backend qualification remains pending.
+
+Final audit batch: atomic failed-attempt archival, explicit rejection of mismatched streamed model identity, older Ollama preflight fallback regression, and committed-blob release packaging with a per-file SHA-256 manifest. Full historical test equivalence and live backend qualification are not claimed.

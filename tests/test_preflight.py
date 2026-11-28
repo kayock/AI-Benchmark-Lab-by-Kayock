@@ -50,3 +50,14 @@ def test_ollama_resident_context():
     ep={'id':'ollama','type':'ollama','url':'http://localhost:11434'}
     with patch('lab.core.fetch',side_effect=[{'models':[{'model':'a:q4'},{'name':'b:q8'}]},{'models':[{'name':'a:q4','context_length':8192}]}]):
         assert preflight.inspect(ep)['models']==[{'id':'a:q4','context':8192,'state':'loaded'},{'id':'b:q8','context':None,'state':'not loaded'}]
+
+def test_older_ollama_without_ps():
+    ep={'id':'ollama','type':'ollama','url':'http://localhost:11434'}
+    response=core.requests.Response()
+    response.status_code=404
+    error=core.requests.HTTPError(response=response)
+    with patch('lab.core.fetch',side_effect=[{'models':[{'name':'exact:latest'}]},error]) as fetch:
+        result=preflight.inspect(ep)
+    assert result['models']==[{'id':'exact:latest','context':None,'state':'unknown'}]
+    assert 'unavailable' in result['note']
+    assert fetch.call_count==2

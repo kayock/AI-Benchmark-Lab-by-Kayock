@@ -15,6 +15,19 @@ def init():
         CREATE TABLE IF NOT EXISTS records(kind TEXT,id TEXT,body TEXT,PRIMARY KEY(kind,id));''')
 def put(kind,id,body):
     with conn() as c: c.execute('INSERT OR REPLACE INTO records VALUES(?,?,?)',(kind,id,json.dumps(body)))
+def archive_failed_run(id):
+    """Move a failed result into history exactly once, in one transaction."""
+    with conn() as c:
+        c.execute('BEGIN IMMEDIATE')
+        row=c.execute("SELECT body FROM records WHERE kind='run' AND id=?",(id,)).fetchone()
+        if not row: return False
+        body=json.loads(row[0])
+        if body.get('status')=='success': return False
+        aid=id+':attempt:'+str(uuid.uuid4())
+        body.update(id=aid,original_run_id=id)
+        c.execute('INSERT INTO records VALUES(?,?,?)',('attempt',aid,json.dumps(body)))
+        c.execute("DELETE FROM records WHERE kind='run' AND id=?",(id,))
+        return True
 def get(kind,id):
     with conn() as c: r=c.execute('SELECT body FROM records WHERE kind=? AND id=?',(kind,id)).fetchone()
     return json.loads(r[0]) if r else None
