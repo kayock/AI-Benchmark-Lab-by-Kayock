@@ -104,10 +104,14 @@ def prepare(ep,model,settings):
             if loaded.get('load_duration') is not None: evidence['load_s']=loaded['load_duration']/1e9
             matches=[m for m in fetch(ep,'/api/ps').get('models',[]) if model in (m.get('name'),m.get('model'))]
         if len(matches)==1:
-            m=matches[0]; evidence['pre_readback']=m; evidence['applied']={'context':m.get('context_length')}; evidence['verified']=m.get('context_length')==context and not (set(requested)-{'context'})
+            m=matches[0]; evidence['pre_readback']=m; evidence['applied']={'context':m.get('context_length')}; evidence['verified']=m.get('context_length')==context and not (set(requested)-{'context'}) and valid_ollama_digest(m.get('digest'))
         if settings.get('require_verified') and not evidence['verified']: raise ValueError('Ollama did not verify requested runtime settings before inference')
     elif set(requested)-{'context'}: raise ValueError('Generic endpoint cannot apply requested hardware settings')
     return evidence
+
+def valid_ollama_digest(value):
+    import re
+    return isinstance(value,str) and bool(re.fullmatch(r'(?:sha256:)?[a-fA-F0-9]{64}',value))
 
 def after(ep,model,settings,evidence):
     if kind(ep)=='lmstudio' and not evidence.get('legacy_openai'):
@@ -117,7 +121,7 @@ def after(ep,model,settings,evidence):
         try:
             matches=[m for m in fetch(ep,'/api/ps').get('models',[]) if model in (m.get('name'),m.get('model'))]
             if len(matches)==1:
-                m=matches[0]; evidence['readback']=m; evidence['verified']=bool(evidence['verified'] and m.get('context_length')==settings.get('context',4096) and not (set(evidence['requested'])-{'context'}) and evidence.get('pre_readback',{}).get('digest')==m.get('digest'))
+                m=matches[0]; evidence['readback']=m; evidence['verified']=bool(evidence['verified'] and m.get('context_length')==settings.get('context',4096) and not (set(evidence['requested'])-{'context'}) and valid_ollama_digest(m.get('digest')) and evidence.get('pre_readback',{}).get('digest')==m.get('digest'))
             else: evidence['verified']=False
         except (requests.RequestException,ValueError): evidence['verified']=False
     if kind(ep)=='llamacpp':

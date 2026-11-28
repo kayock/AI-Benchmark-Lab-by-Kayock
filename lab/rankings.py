@@ -36,6 +36,17 @@ def identity_complete(run):
     # A path, display name, or mutable variant is not content identity.
     return strong_digest(mapping(run.get('model_revision_evidence')).get('digest'))
 
+def task_binding(job,index,task,run):
+    """Distinguish missing legacy evidence from contradictory stored evidence."""
+    case=list(task['case'])
+    expected={'id':job['id']+':'+str(index),'job':job['id'],'endpoint':task['endpoint'],
+              'model':task['model'],'category':case[0],'prompt':case[1],'expected':case[2],
+              'settings':task['settings'],'trial':task.get('trial',0),
+              'case_id':fingerprint(case),'fingerprint':fingerprint(task)}
+    if any(key in run and fingerprint(run[key])!=fingerprint(value) for key,value in expected.items()):
+        return 'mismatch'
+    return 'verified' if all(key in run for key in expected) else 'legacy-missing'
+
 def builtin_coverage(tasks,mode,trials=None):
     from .suite import CASES_V2
     if mode not in ('quick','standard','extended'): return False
@@ -93,6 +104,9 @@ def leaderboard_data(jobs,runs):
             rs=[byid.get(job['id']+':'+str(i)) for i,t in tasks]
             if not all(r and r.get('verification')=='verified' and r.get('status')=='success' for r in rs): continue
             if any(not isinstance(r.get('hardware'),dict) or not isinstance(r['hardware'].get('gpus',[]),list) or any(not isinstance(g,dict) for g in r['hardware'].get('gpus',[])) or not isinstance(r.get('runtime'),dict) or not isinstance(r['runtime'].get('applied'),dict) or not isinstance(r['runtime'].get('backend'),str) or not isinstance(r.get('category'),str) or (r.get('score') is not None and (not finite_number(r['score']) or r['score']>1)) or (r.get('endpoint_url') is not None and not isinstance(r['endpoint_url'],str)) or (r.get('version') is not None and not isinstance(r['version'],str)) for r in rs): continue
+            bindings=[task_binding(job,i,t,r) for (i,t),r in zip(tasks,rs)]
+            if 'mismatch' in bindings: continue
+            binding_ok=all(x=='verified' for x in bindings)
             hw={hardware_key(r['hardware']) for r in rs}; runtime={fingerprint(r['runtime']['applied']) for r in rs}
             if len(hw)!=1 or len(runtime)!=1: continue
             settings=tasks[0][1]['settings']; cases=[(fingerprint(list(t['case'])),t.get('trial',0)) for _,t in tasks]
@@ -103,8 +117,8 @@ def leaderboard_data(jobs,runs):
             cache_turns=[interaction_cache_classes(r) for r in rs]
             cache_ok=all(c!='unknown' for turns in cache_turns for c in turns)
             suite_ok=builtin_coverage(tasks,job.get('mode'),job.get('trials'))
-            qualified=identity_ok and cache_ok and suite_ok
-            qualification={'identity_digest':identity_ok,'cache_observed':cache_ok,'builtin_suite_coverage':suite_ok}
+            qualified=identity_ok and cache_ok and suite_ok and binding_ok
+            qualification={'identity_digest':identity_ok,'cache_observed':cache_ok,'builtin_suite_coverage':suite_ok,'task_binding':binding_ok}
             # Strict comparison cohort: actual identical full test coverage, requested settings, effective config, runtime family, hardware and protocol version.
             cohort=fingerprint({'cases':cases,'settings':settings,'hardware':next(iter(hw)),'runtime':next(iter(runtime)),'backend':rs[0]['runtime']['backend'],'version':rs[0].get('version','0.2.0'),'endpoint':ep,'endpoint_url':rs[0].get('endpoint_url'),'qualification':qualification,'cache_classes':cache_classes,'cache_turns':cache_turns,'protocols':[r.get('protocol') for r in rs]})
             def metrics(items):
