@@ -17,3 +17,5 @@ Ollama residency experiments integrated with exact tag/digest readback, explicit
 LM Studio and llama.cpp router residency experiments integrated: explicit load timing separated from inference, initially unloaded model required, runtime readback on each request, persistent experiment records. LM Studio cleanup limited to newly returned instance IDs; router remains resident. Mock regression coverage added; actual backend qualification remains pending.
 
 Final audit batch: atomic failed-attempt archival, explicit rejection of mismatched streamed model identity, older Ollama preflight fallback regression, and committed-blob release packaging with a per-file SHA-256 manifest. Full historical test equivalence and live backend qualification are not claimed.
+
+Unified engineering preview version 0.8.0: tracked feature adaptations complete; historical test parity remains unproven. GitHub Actions baseline e4b5024 passed all ten jobs. The release is gated on the new commit's complete CI workflow. No live inference results are claimed.

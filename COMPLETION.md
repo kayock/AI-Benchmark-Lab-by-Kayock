@@ -1,30 +1,32 @@
-# AI Benchmark Lab — current qualification report
+# AI Benchmark Lab 0.8.0 — qualification report
 
-**Status: engineering preview, not fully hardware-qualified.** Main is the authoritative development source. See VERSION for application version and CHANGELOG.md for changes. The original 0.2.0 qualification report is preserved in the GitHub repository at release/qualification-0.2.0.md.
+**Engineering preview; not fully hardware-qualified.** GitHub main is authoritative. The version number distinguishes this integrated development release from historical archive 0.7.0. Historical feature adaptations are not a byte-for-byte merge.
 
-## Last confirmed baseline
+## Confirmed preceding baseline
 
-Commit 830e2f98d6d4bb815afd12293b2e6dad441837d0: https://github.com/kayock/AI-Benchmark-Lab-by-Kayock/actions/runs/46182214567
+Commit e4b50240ba4dba5f730320d92e524570b961e2ef
+https://github.com/kayock/AI-Benchmark-Lab-by-Kayock/actions/runs/46188267579
 
-- All nine CI jobs passed: four backend matrix jobs, four installer/startup matrix jobs, and Chromium.
-- Linux Python 3.10 and 3.12: 130 backend tests each.
-- Chromium: 3 tests passed.
+- All ten CI jobs successful: four Python regression matrix jobs (Windows and Ubuntu, 3.10/3.12), four installed startup/shutdown matrix jobs, Chromium, and source package installation.
+- 169 backend tests passed on each Linux Python version, with one warning; three Chromium tests passed.
+- Committed-source package contained 58 files, including source manifest, and passed integrity, installation, startup and cooperative shutdown checks.
+- These are results for the named preceding commit; consult the release commit's own CI run for release qualification.
 
-These are historical results for the named commit, not a claim about untested subsequent commits. Fixture inference is not real model inference.
+## Delivered engineering scope
 
-## Delivered scope
+- Independent hardware discovery, per-device memory estimates, model inventory and read-only backend preflight, exact runtime model IDs, bounded GGUF inspection, pinned HF downloads and public Ollama registry metadata.
+- Deterministic benchmark suite, native tool execution, text-JSON agent workflows, restricted expression and function synthesis, streamed metrics and persistent results.
+- Queue pause/resume/cancel, atomic failed-attempt archival, persistent download transfer history and recovery, model identity checks and evidence-gated rankings.
+- Managed llama.cpp child process ownership; fresh/resident and backend-specific residency experiments with explicit load timing and limitations.
+- Windows/Linux installation and cooperative shutdown, browser checks, paginated results, full exports, diagnostics, committed-source ZIP and checksums.
 
-- Hardware discovery and conservative independent-device memory estimates; bounded GGUF and catalog inspection, pinned verified downloads and partial recovery.
-- Deterministic quality suite, restricted expression execution, safe tool round trips, streamed runtime telemetry, queue transitions and persistent results.
-- Backend preflight, exact model IDs, runtime readback, equivalent-condition cohorts and evidence-gated efficiency metrics.
-- Explicit loopback managed llama.cpp child with startup verification and owned process cleanup. Fresh/resident experiment history; cancellation is cooperative.
-- Paginated results, complete exports, local diagnostics and browser smoke automation.
+## Outstanding qualification
 
-## Remaining acceptance criteria
+- Live inference against actual Ollama, LM Studio, llama.cpp and generic compatible runtimes, including real managed process startup and cancellation.
+- Physical CPU/GPU telemetry and multi-GPU allocation verification; actual model loading and generation timing. OS and prompt caches and concurrent clients are not controlled.
+- Live catalog/download compatibility, broader UI coverage, full security assessment and exact historical regression parity. The historical archive's feature groups were functionally adapted, not exhaustively proven equivalent.
+- No physical model performance claims are made based on fixtures. No models, credentials or private user configuration are included.
 
-- Real inference on actual Ollama, LM Studio and llama.cpp versions; hardware telemetry and independent multi-GPU allocation checks.
-- Real managed child startup, fresh/resident timing, cancellation and cleanup on target systems; OS file cache is uncontrolled and requested GPU offload is not proof of placement.
-- Live catalog/download qualification, broader browser scenarios, package installation verification for the new source archive, dependency pin verification and full security review.
-- A byte-level comparison against the separate historical 0.7.0 ZIP has not been completed. Do not label this GitHub release as a verified merge of that archive.
+## Release integrity
 
-No benchmark data, credentials, drivers or user machine configurations are included or changed by the source-code development.
+The package job creates the ZIP from committed blobs, verifies archive CRC and per-file SHA-256 values, and installs and runs the extracted source. The publish job requires every preceding CI job to succeed and publishes the same tested artifact. Release publication is a prerelease, not a production certification. No user machine or inference service is changed by publishing this source release.

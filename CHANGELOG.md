@@ -1,3 +1,16 @@
+# Changelog
+
+## 0.8.0 — unified engineering preview
+
+- Preserves the independently improved GitHub implementation while integrating selected historical 0.7.0 capabilities.
+- Adds exact public Ollama registry metadata lookup, deterministic text-agent tool workflows and bounded function synthesis with hidden tests.
+- Adds persistent download history, interrupted transfer recovery and cooperative launch-generation-scoped stop scripts on Windows and Linux.
+- Adds Ollama, LM Studio and llama.cpp router residency experiments, with explicit authorization and evidence-gated measurements; preserves managed llama.cpp experiments.
+- Adds atomic failed-run archival, streamed identity rejection and older Ollama inventory fallback regression coverage.
+- Packages committed Git blobs with a source revision and individual file SHA-256 manifest, alongside the ZIP checksum.
+- Qualifies the preceding development baseline with 169 backend tests on Linux Python 3.10 and 3.12, three Chromium tests and ten successful CI jobs. The release commit has its own CI run.
+- Live model/backend qualification, complete historical test equivalence and independent hardware validation remain outstanding.
+
 ## 0.2.3 — audit remediation baseline
 
 - Reconciled public Ollama registry discovery from the recovered 0.7.0 archive, with bounded responses and stricter integrity checks.
@@ -14,7 +27,6 @@
 - Installer synchronization and current qualification documentation.
 - Physical inference qualification and byte-level archive reconciliation remain pending.
 
-# Changelog
 
 ## 0.2.2
 
