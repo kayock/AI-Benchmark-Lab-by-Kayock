@@ -16,7 +16,7 @@ def leaderboard_data(jobs,runs):
             if len(hw)!=1 or len(runtime)!=1: continue
             settings=tasks[0][1]['settings']; cases=[(fingerprint(list(t['case'])),t.get('trial',0)) for _,t in tasks]
             identities={fingerprint(r.get('model_revision_evidence',{})) for r in rs}; urls={r.get('endpoint_url') for r in rs}; backends={r['runtime']['backend'] for r in rs}
-            if len(identities)!=1 or len(urls)!=1 or len(backends)!=1: continue
+            if len(identities)!=1 or len(urls)!=1 or len(backends)!=1 or len({r.get('version','0.2.0') for r in rs})!=1: continue
             cache=[r.get('backend_stats',{}).get('cache_n',r.get('usage',{}).get('prompt_tokens_details',{}).get('cached_tokens')) for r in rs]
             # Separate cold/warm or cache-reusing measurements when backend exposes them.
             cache_classes=['unknown' if x is None else 'reused' if x>0 else 'no-reuse' for x in cache]
@@ -25,7 +25,14 @@ def leaderboard_data(jobs,runs):
             def metrics(items):
                 scores=[r['score'] for r in items if r.get('score') is not None]
                 eligible=[r for r in items if r.get('category')!='tool_execution']; speeds=[r['generation_tps'] for r in eligible if isinstance(r.get('generation_tps'),(int,float)) and math.isfinite(r['generation_tps']) and r['generation_tps']>0]; latencies=[r['ttft_s'] for r in eligible if isinstance(r.get('ttft_s'),(int,float)) and math.isfinite(r['ttft_s']) and r['ttft_s']>=0]
-                return {'accuracy':sum(scores)/len(scores) if scores else None,'scored':len(scores),'generation_tps':statistics.median(speeds) if eligible and len(speeds)==len(eligible) else None,'speed_samples':len(speeds),'speed_eligible':len(eligible),'ttft_s':statistics.median(latencies) if eligible and len(latencies)==len(eligible) else None,'runs':len(items)}
+                # Repeated trials are correlated; report empirical dispersion, not a misleading binomial confidence interval.
+                by_case=collections.defaultdict(list)
+                for r in items:
+                    if r.get('score') is not None: by_case[r.get('case_id') or fingerprint([r.get('category'),r.get('prompt'),r.get('expected')])].append(r['score'])
+                case_means=[statistics.mean(v) for v in by_case.values()]
+                repeat_ranges=[max(v)-min(v) for v in by_case.values() if len(v)>1]
+                tool_times=[r.get('total_s') for r in items if r.get('category')=='tool_execution' and r.get('interaction_turns',0)>=2]
+                return {'unique_scored_cases':len(case_means),'case_macro_accuracy':statistics.mean(case_means) if case_means else None,'repeated_cases':len(repeat_ranges),'mean_repeat_score_range':statistics.mean(repeat_ranges) if repeat_ranges else None,'generation_tps_iqr':statistics.quantiles(speeds,n=4,method='inclusive')[2]-statistics.quantiles(speeds,n=4,method='inclusive')[0] if len(speeds)>=4 and len(speeds)==len(eligible) else None,'tool_interaction_median_s':statistics.median(tool_times) if tool_times and all(type(t) in (int,float) and math.isfinite(t) and t>=0 for t in tool_times) else None,'accuracy':sum(scores)/len(scores) if scores else None,'scored':len(scores),'generation_tps':statistics.median(speeds) if eligible and len(speeds)==len(eligible) else None,'speed_samples':len(speeds),'speed_eligible':len(eligible),'ttft_s':statistics.median(latencies) if eligible and len(latencies)==len(eligible) else None,'runs':len(items)}
             categories={c:metrics([r for r in rs if r['category']==c]) for c in sorted({r['category'] for r in rs})}
             optimization_cohort=fingerprint({'cases':cases,'sampling':{k:v for k,v in settings.items() if k not in CONTROLS},'hardware':next(iter(hw)),'backend':rs[0]['runtime']['backend'],'endpoint':ep,'endpoint_url':rs[0].get('endpoint_url'),'model':model,'version':rs[0].get('version','0.2.0'),'identity':next(iter(identities)),'cache_classes':cache_classes,'protocols':[r.get('protocol') for r in rs]})
             output.append(dict(optimization_cohort=optimization_cohort,model=model,endpoint=ep,config=config,hardware=next(iter(hw)),cohort=cohort,job=job['id'],settings=settings,**metrics(rs),categories=categories,verification='verified',runtime=rs[0]['runtime']['applied'],cache_classes=cache_classes,model_revision_evidence=rs[0].get('model_revision_evidence',{})))
