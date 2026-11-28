@@ -42,12 +42,30 @@ def hw():
 def endpoints(): return rows('endpoint')
 @app.post('/api/endpoints')
 def add_endpoint(body:dict):
-    u=urlparse(body.get('url','')); t=body.get('type'); i=body.get('id')
-    if u.scheme not in ('http','https') or not u.hostname or u.username or u.password or u.query or u.fragment or t not in ('ollama','openai','lmstudio','llamacpp') or not i: raise HTTPException(400,'Invalid endpoint')
-    ep=dict(id=str(i),type='openai' if t in ('lmstudio','llamacpp') else t,url=body['url'],key_env=body.get('key_env','LAB_UNUSED_KEY')); ep['backend']=t if t!='openai' else body.get('backend',{'lmstudio':'lmstudio','llamacpp':'llamacpp'}.get(i,'openai'));
+    import re
+    raw=body.get('url'); t=body.get('type'); i=body.get('id')
+    if not isinstance(raw,str) or not isinstance(i,str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,128}',i) or t not in ('ollama','openai','lmstudio','llamacpp'):
+        raise HTTPException(400,'Invalid endpoint')
+    try:
+        u=urlparse(raw.strip()); port=u.port
+        if u.scheme not in ('http','https') or not u.hostname or u.username is not None or u.password is not None or u.query or u.fragment or any(c.isspace() for c in u.netloc) or port==0:
+            raise ValueError('Invalid URL')
+    except ValueError:
+        raise HTTPException(400,'Invalid endpoint URL')
+    backend=t if t!='openai' else body.get('backend',{'lmstudio':'lmstudio','llamacpp':'llamacpp'}.get(i,'openai'))
+    url=raw.strip().rstrip('/')
+    if backend in ('llamacpp','lmstudio','openai') and not u.path.rstrip('/'):
+        url+='/v1'
+    ep=dict(id=i,type='openai' if t in ('lmstudio','llamacpp') else t,url=url,key_env=body.get('key_env','LAB_UNUSED_KEY'),backend=backend)
     if ep['backend'] not in ('ollama','openai','lmstudio','llamacpp'): raise HTTPException(400,'Invalid backend adapter')
     if not valid_key_env(ep['key_env']): raise HTTPException(400,'Invalid credential variable; use LAB_API_KEY_*')
     put('endpoint',i,ep); return ep
+@app.get('/api/preflight/{id}')
+def preflight(id:str):
+    from .preflight import inspect
+    ep=get('endpoint',id)
+    if not ep: raise HTTPException(404,'Endpoint not found')
+    return inspect(ep)
 @app.post('/api/installed/{id}')
 def scan(id:str):
     ep=get('endpoint',id)
