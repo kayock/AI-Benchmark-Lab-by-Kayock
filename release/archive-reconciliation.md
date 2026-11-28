@@ -5,3 +5,5 @@ Source: AI-Benchmark-Lab-0.7.0.zip, SHA-256 34c7a86870130e62596af364344ed6c3eab1
 Integrated in this batch: public Ollama registry lookup, with bounded response reads, explicit redirect rejection, config size/hash validation and unverified publisher metadata labeling. Added UI and regression fixtures.
 
 Pending: text-agent workflow, coding synthesis comparison, launcher/stop scripts, download history, backend residency experiment controls, historical test reconciliation. Live registry and real inference not qualified.
+
+Text-agent capability: integrated as a separate agent_text category with 12 deterministic tasks, four-turn budget, strictly validated lookup/add actions, aggregate per-turn telemetry and separate protocol identity. Native tool tests remain unchanged. Historical source byte equivalence is not claimed.

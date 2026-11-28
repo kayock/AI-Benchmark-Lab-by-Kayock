@@ -5,7 +5,7 @@ from .core import *
 from .gguf import architecture, read_remote
 GIB=2**30
 PRECISION={'f32':4,'f16':2,'bf16':2,'q8_0':34/32,'q4_0':18/32}
-TASK_CATEGORIES={'conversation':{'reading','instruction'},'assistant':{'instruction','context','tool_execution'},'coding':{'coding','debugging','coding_execution'},'math':{'math'},'science':{'math','logic','factual'},'creative':{'creative'},'tools':{'tool_execution','tools','json'},'agent':{'tool_execution','multi-step','instruction'},'context':{'context'},'speed':set(),'intelligence':set()}
+TASK_CATEGORIES={'conversation':{'reading','instruction'},'assistant':{'instruction','context','tool_execution'},'coding':{'coding','debugging','coding_execution'},'math':{'math'},'science':{'math','logic','factual'},'creative':{'creative'},'tools':{'tool_execution','tools','json'},'agent':{'agent_text','tool_execution','multi-step','instruction'},'context':{'context'},'speed':set(),'intelligence':set()}
 def kv_bytes(model, context, precision='f16'):
     a=model.get('architecture_config') or {}; a=a.get('text_config',a)
     layers=a.get('num_hidden_layers'); heads=a.get('num_attention_heads'); kv=a.get('num_key_value_heads') or heads; hidden=a.get('hidden_size'); dim=a.get('head_dim') or (hidden//heads if isinstance(hidden,int) and isinstance(heads,int) and heads>0 and hidden%heads==0 else None)

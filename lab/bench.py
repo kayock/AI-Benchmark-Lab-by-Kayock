@@ -281,12 +281,15 @@ def run_queue(stop_worker=None):
                         if cancelled(): raise InterruptedError()
                         effective_settings={**task['settings'],**({'_legacy_openai':True} if evidence.get('legacy_openai') else {})}
                         if case[0]=='tool_execution': record.update(tool_test(ep,evidence['model'],case,effective_settings,cancelled))
+                        elif case[0]=='agent_text':
+                            from .agent import run_agent
+                            record.update(run_agent(ep,evidence['model'],case,effective_settings,cancelled,infer,strict_json,aggregate_tool_turns,tool_turn_complete))
                         else:
                             record.update(infer(ep,evidence['model'],case[1],effective_settings,cancelled)); record['score'],record['scoring']=score(case,record['response'])
                         record['runtime']=after(ep,evidence['model'],task['settings'],evidence)
                         record['endpoint_url']=ep['url']
-                        record['measurement_scope']='complete tool interaction; runtime setup load reported separately' if case[0]=='tool_execution' else 'inference request; runtime setup load reported separately'
-                        record['protocol']='lmstudio-native-v1' if kind(ep)=='lmstudio' and not evidence.get('legacy_openai') and case[0]!='tool_execution' and 'seed' not in task['settings'] else 'ollama-chat' if kind(ep)=='ollama' else 'openai-chat'
+                        record['measurement_scope']='complete tool interaction; runtime setup load reported separately' if case[0] in ('tool_execution','agent_text') else 'inference request; runtime setup load reported separately'
+                        record['protocol']='text-agent-json-v1' if case[0]=='agent_text' else 'lmstudio-native-v1' if kind(ep)=='lmstudio' and not evidence.get('legacy_openai') and case[0]!='tool_execution' and 'seed' not in task['settings'] else 'ollama-chat' if kind(ep)=='ollama' else 'openai-chat'
                         if any(m is not None and m not in (task['model'],evidence['model']) for m in [record.get('reported_model')]+[t.get('reported_model') for t in record.get('turn_metrics',[])]): evidence['verified']=False
                         record['model_revision_evidence']={'model_path':evidence.get('model_path'),'digest':evidence.get('readback',{}).get('digest'),'variant':evidence.get('variant'),'size':evidence.get('model_size'),'build_info':evidence.get('build_info')}
                         record['model_identity']=get('model',ep['id']+':'+task['model']) or {}
