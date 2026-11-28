@@ -161,6 +161,43 @@ def control(id:str,action:str):
     except ValueError: raise HTTPException(409,'Invalid transition')
 @app.get('/api/runs')
 def runs(): return rows('run')+rows('attempt')
+
+@app.get('/api/runs/page')
+def runs_page(limit:int=50, offset:int=0):
+    if not 1<=limit<=200 or not 0<=offset<=10000000:
+        raise HTTPException(400,'Invalid history page')
+    with conn() as c:
+        total=c.execute("SELECT count(*) FROM records WHERE kind IN ('run','attempt')").fetchone()[0]
+        records=c.execute("""SELECT id,kind,json_extract(body,'$.model') AS model,
+           json_extract(body,'$.category') AS category,json_extract(body,'$.status') AS status,
+           json_extract(body,'$.verification') AS verification,json_extract(body,'$.score') AS score,
+           json_extract(body,'$.ttft_s') AS ttft_s,json_extract(body,'$.generation_tps') AS generation_tps,
+           json_extract(body,'$.total_s') AS total_s
+           FROM records WHERE kind IN ('run','attempt') ORDER BY rowid DESC LIMIT ? OFFSET ?""",(limit,offset)).fetchall()
+    return {'total':total,'offset':offset,'limit':limit,'items':[dict(r) for r in records]}
+
+@app.get('/api/runs/detail/{kind}/{id}')
+def run_detail(kind:str,id:str):
+    if kind not in ('run','attempt'): raise HTTPException(404,'Unknown record type')
+    result=get(kind,id)
+    if result is None: raise HTTPException(404,'Unknown result')
+    return result
+
+@app.get('/api/export.json')
+def export_json():
+    return Response(json.dumps(rows('run')+rows('attempt'),ensure_ascii=False),media_type='application/json',headers={'Content-Disposition':'attachment; filename="benchmark-results.json"'})
+
+@app.get('/api/diagnostics')
+def diagnostics():
+    from .adapters import kind
+    with conn() as c:
+        counts={r[0]:r[1] for r in c.execute('SELECT kind,count(*) FROM records GROUP BY kind')}
+    return {'version':app.version,'python':platform.python_version(),'platform':platform.system(),
+            'database_counts':counts,'endpoints':[{'id':e['id'],'backend':kind(e)} for e in rows('endpoint')],
+            'download_status':download_status().get('status','idle'),
+            'runtime_executables':{x:bool(shutil.which(x)) for x in ('ollama','llama-server','lms')},
+            'note':'Local inspection only; endpoint connectivity is checked separately via preflight.'}
+
 @app.get('/api/leaderboard')
 def leaderboard():
     return leaderboard_data(rows('job'),rows('run'))
@@ -235,3 +272,16 @@ def cancel_download():
         DOWNLOAD_CANCEL.set()
         DOWNLOAD_STATE['status']='cancelling'
         return dict(DOWNLOAD_STATE)
+
+@app.post('/api/downloads/reset')
+def reset_download(body:dict):
+    from .downloads import reset_partials
+    if body.get('confirm') is not True or not isinstance(body.get('id'),str):
+        raise HTTPException(400,'Explicit partial reset confirmation required')
+    model=get('model',body['id'])
+    if not model: raise HTTPException(404,'Unknown catalog entry')
+    with DOWNLOAD_GUARD:
+        if DOWNLOAD_STATE.get('status') in ('running','cancelling'):
+            raise HTTPException(409,'Cancel active transfer before resetting partial files')
+        try: return reset_partials(model)
+        except (ValueError,OSError) as exc: raise HTTPException(400,str(exc))

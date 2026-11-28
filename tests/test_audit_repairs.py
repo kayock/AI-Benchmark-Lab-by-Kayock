@@ -35,3 +35,17 @@ def test_truncated_tool_turn():
     assert not tool_turn_complete({'completion_tokens':256}, {})
     assert tool_turn_complete({'completion_tokens':255}, {})
     assert tool_turn_complete({}, {})
+
+from lab import core
+from lab.downloads import reset_partials
+
+def test_reset_retains_verified_weights(tmp_path,monkeypatch):
+    monkeypatch.setattr(core,'ROOT',tmp_path)
+    model={'id':'hf:fixture','source':'huggingface','revision':'a'*40,'files':[{'name':'model.gguf'}]}
+    root=tmp_path/'downloads'/core.fingerprint([model['id'],model['revision']])
+    root.mkdir(parents=True)
+    final=root/'model.gguf'; final.write_bytes(b'verified')
+    partial=root/'model.gguf.part'; partial.write_bytes(b'bad')
+    assert reset_partials(model)=={'removed':['model.gguf.part']}
+    assert final.read_bytes()==b'verified' and not partial.exists()
+    assert reset_partials(model)=={'removed':[]}

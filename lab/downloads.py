@@ -80,3 +80,30 @@ def download_model(model, progress=lambda event: None, cancel=lambda: False):
         result={'directory':str(root),'revision':revision,'verified':True,'files':[str(root/Path(i['name']).name) for i in files]}
         core.put('model',model['id'],{**model,'download_evidence':result,'local_present':True})
         return result
+
+def reset_partials(model):
+    """Remove only catalog-associated incomplete files, never verified weights."""
+    revision=model.get('revision') or ''
+    if model.get('source')!='huggingface' or not re.fullmatch(r'[0-9a-fA-F]{40}',revision) or not model.get('files'):
+        raise ValueError('Pinned Hugging Face catalog entry required')
+    with LOCK:
+        parent=core.ROOT/'downloads'
+        root=parent/core.fingerprint([model['id'],revision])
+        if parent.is_symlink() or root.is_symlink(): raise ValueError('Unsafe download directory')
+        if not root.exists(): return {'removed':[]}
+        if root.resolve().parent!=parent.resolve(): raise ValueError('Unsafe download directory')
+        candidates=[]
+        for item in model['files']:
+            name=Path(item['name']).name
+            if not name.lower().endswith('.gguf') or '\\' in name or ':' in name:
+                raise ValueError('Invalid model filename')
+            partial=(root/name).with_suffix('.gguf.part')
+            if partial.is_symlink() or (partial.exists() and not partial.is_file()):
+                raise ValueError('Unsafe partial file')
+            candidates.append(partial)
+        removed=[]
+        for partial in dict.fromkeys(candidates):
+            if partial.exists():
+                partial.unlink()
+                removed.append(partial.name)
+        return {'removed':removed}
