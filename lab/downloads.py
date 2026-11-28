@@ -152,7 +152,12 @@ def download_model(model, progress=lambda event: None, cancel=lambda: False):
             partial.unlink()
             progress({'file':final.name,'received':item['size'],'size':item['size'],'verified':True})
         result={'directory':str(root),'revision':revision,'verified':True,'files':[str(root/Path(i['name']).name) for i in files]}
-        core.put('model',model['id'],{**model,'download_evidence':result,'local_present':True})
+        def merge(current):
+            from .upgrade import same_catalog_revision
+            if current is not None and not same_catalog_revision(current,model):
+                raise ValueError('Catalog revision changed during download; verified files retained in revision directory')
+            return {**(current or model),'download_evidence':result,'local_present':True}
+        core.update_record('model',model['id'],merge)
         return result
 
 def reset_partials(model):

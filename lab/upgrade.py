@@ -128,6 +128,22 @@ def group_shards(repo,detail,config=None):
         result.append(dict(id='hf:'+repo+'/'+key,name=repo+'/'+key,source='huggingface',size=sum(f['size'] for f in files) if complete and all(isinstance(f['size'],int) for f in files) else None,parameters=(detail.get('safetensors') or {}).get('total'),architecture=conf.get('model_type'),architecture_config=conf,quantization=q,license=card.get('license'),tags=detail.get('tags',[]),url='https://huggingface.co/'+repo,download_url=files[0]['download_url'] if len(files)==1 else None,files=files,revision=revision,verified=now(),installed=False,sharded=parts[0][2]>1,incomplete_shards=not complete))
     return result
 
+def same_catalog_revision(a,b):
+    return bool(a and b and a.get('source')==b.get('source')=='huggingface' and a.get('revision') and a.get('revision')==b.get('revision') and a.get('files')==b.get('files'))
+
+def save_catalog(item):
+    def merge(old):
+        if not same_catalog_revision(old,item): return item
+        result={**old,**item}
+        if old.get('metadata_verified'):
+            for key in ('gguf_metadata','metadata_prefix_complete','metadata_source','metadata_verified','architecture','architecture_config','parameters'):
+                if key in old: result[key]=old[key]
+        elif not item.get('architecture_config') and old.get('architecture_config'):
+            result['architecture_config']=old['architecture_config']
+            result['architecture']=old.get('architecture')
+        return result
+    return update_record('model',item['id'],merge)
+
 def discover_v2(q):
     from .network import hf_json
     listing=hf_json('https://huggingface.co/api/models',{'search':q,'filter':'gguf','limit':20,'sort':'downloads','direction':-1},timeout=25)
@@ -148,7 +164,7 @@ def discover_v2(q):
                 c=hf_json(f'https://huggingface.co/{repo}/resolve/{revision}/config.json',timeout=15)
                 if isinstance(c,dict): conf=c
             except (requests.RequestException,ValueError): pass
-        for item in group_shards(repo,d,conf): put('model',item['id'],item); result.append(item)
+        for item in group_shards(repo,d,conf): result.append(save_catalog(item))
     return result
 
 
@@ -159,4 +175,10 @@ def enrich_model(model):
     info,complete=read_remote(url); conf=architecture(info)
     if not info: raise ValueError('No usable metadata in bounded GGUF prefix')
     model={**model,'architecture':conf.get('model_type') or model.get('architecture'),'architecture_config':{**(model.get('architecture_config') or {}),**{k:v for k,v in conf.items() if v is not None}},'parameters':info.get('general.parameter_count',model.get('parameters')),'gguf_metadata':info,'metadata_prefix_complete':complete,'metadata_source':url,'metadata_verified':now()}
-    put('model',model['id'],model); return model
+    def merge(current):
+        if current is not None and not same_catalog_revision(current,model): raise ValueError('Catalog revision changed during metadata inspection; retry')
+        updated={**(current or model)}
+        for key in ('architecture','architecture_config','parameters','gguf_metadata','metadata_prefix_complete','metadata_source','metadata_verified'):
+            updated[key]=model[key]
+        return updated
+    return update_record('model',model['id'],merge)

@@ -22,6 +22,16 @@ def init():
         CREATE TABLE IF NOT EXISTS records(kind TEXT,id TEXT,body TEXT,PRIMARY KEY(kind,id));''')
 def put(kind,id,body):
     with transaction() as c: c.execute('INSERT OR REPLACE INTO records VALUES(?,?,?)',(kind,id,json.dumps(body)))
+def update_record(kind,id,merge):
+    """Serialize read-modify-write so concurrent catalog updates cannot be lost."""
+    with transaction() as c:
+        c.execute('BEGIN IMMEDIATE')
+        row=c.execute('SELECT body FROM records WHERE kind=? AND id=?',(kind,id)).fetchone()
+        current=json.loads(row[0]) if row else None
+        updated=merge(current)
+        c.execute('INSERT OR REPLACE INTO records VALUES(?,?,?)',(kind,id,json.dumps(updated)))
+        return updated
+
 def archive_failed_run(id):
     """Move a failed result into history exactly once, in one transaction."""
     with transaction() as c:
@@ -49,6 +59,16 @@ def num(s):
         value=float(s.strip())
         return value if math.isfinite(value) else None
     except (ValueError,AttributeError): return None
+def gpu_memory_scope(vendor,vram_total,visible_vram=None,gtt_total=None):
+    # AMD APUs often expose a small reserved VRAM aperture plus shared GTT.
+    # That pattern is not proof of an APU; exclude ambiguous capacity rather
+    # than double-count it as both host RAM and dedicated memory.
+    if vendor=='0x1002' and type(vram_total) is int and 0<vram_total<=512*2**20 and type(gtt_total) is int and gtt_total>vram_total:
+        return 'possibly-shared'
+    if type(vram_total) is int and vram_total>0:
+        return 'reported-vram'
+    return 'unknown'
+
 def hardware():
     vm=psutil.virtual_memory(); disk=shutil.disk_usage(ROOT); gpus=[]
     out=command(['nvidia-smi','--query-gpu=index,uuid,name,memory.total,memory.free,memory.used,utilization.gpu,temperature.gpu,power.draw','--format=csv,noheader,nounits'])
@@ -64,12 +84,13 @@ def hardware():
             if not vendor.exists(): continue
             try: v=vendor.read_text().strip()
             except OSError: continue
-            if v=='0x10de' and gpus: continue
+            if v=='0x10de' and any(g['source']=='nvidia-smi' for g in gpus): continue
             def read(f):
                 try: return int((d/f).read_text())
                 except (OSError,ValueError): return None
             total=read('mem_info_vram_total'); used=read('mem_info_vram_used')
-            gpus.append(dict(id=str(d.resolve()),name={'0x1002':'AMD','0x8086':'Intel','0x10de':'NVIDIA'}.get(v,v)+' '+p.name,total_mib=total/1048576 if total is not None else None,used_mib=used/1048576 if used is not None else None,free_mib=(total-used)/1048576 if total is not None and used is not None else None,utilization=read('gpu_busy_percent'),source='sysfs'))
+            scope=gpu_memory_scope(v,total,gtt_total=read('mem_info_gtt_total'))
+            gpus.append(dict(id=str(d.resolve()),name={'0x1002':'AMD','0x8086':'Intel','0x10de':'NVIDIA'}.get(v,v)+' '+p.name,total_mib=total/1048576 if total is not None else None,used_mib=used/1048576 if used is not None else None,free_mib=(total-used)/1048576 if total is not None and used is not None else None,utilization=read('gpu_busy_percent'),source='sysfs',memory_scope=scope,shared_memory=scope=='possibly-shared'))
     elif platform.system()=='Windows':
         out=command(['powershell','-NoProfile','-Command','Get-CimInstance Win32_VideoController | Select-Object Name,PNPDeviceID | ConvertTo-Json -Compress'])
         if out:

@@ -191,7 +191,7 @@ def optimization(body:dict):
 def jobs(summary:bool=False):
     if not summary: return rows('job')
     # SQLite projects scalar fields rather than transferring full task payloads.
-    with conn() as c:
+    with transaction() as c:
         result=c.execute("""SELECT id,json_extract(body,'$.status') AS status,
           json_extract(body,'$.optimization') AS optimization,
           json_array_length(body,'$.tasks') AS task_count,
@@ -217,7 +217,7 @@ def runs(): return rows('run')+rows('attempt')
 def runs_page(limit:int=50, offset:int=0):
     if not 1<=limit<=200 or not 0<=offset<=10000000:
         raise HTTPException(400,'Invalid history page')
-    with conn() as c:
+    with transaction() as c:
         total=c.execute("SELECT count(*) FROM records WHERE kind IN ('run','attempt')").fetchone()[0]
         records=c.execute("""SELECT id,kind,json_extract(body,'$.model') AS model,
            json_extract(body,'$.category') AS category,json_extract(body,'$.status') AS status,
@@ -241,7 +241,7 @@ def export_json():
 @app.get('/api/diagnostics')
 def diagnostics():
     from .adapters import kind
-    with conn() as c:
+    with transaction() as c:
         counts={r[0]:r[1] for r in c.execute('SELECT kind,count(*) FROM records GROUP BY kind')}
     return {'version':app.version,'python':platform.python_version(),'platform':platform.system(),
             'database_counts':counts,'endpoints':[{'id':e['id'],'backend':kind(e)} for e in rows('endpoint')],
@@ -354,7 +354,7 @@ def download_status():
 @app.get('/api/downloads/history')
 def download_history(limit:int=50,offset:int=0):
     if not 1<=limit<=200 or not 0<=offset<=10000000: raise HTTPException(400,'Invalid history page')
-    with conn() as c:
+    with transaction() as c:
         total=c.execute("SELECT count(*) FROM records WHERE kind='download'").fetchone()[0]
         records=c.execute("SELECT body FROM records WHERE kind='download' ORDER BY rowid DESC LIMIT ? OFFSET ?",(limit,offset)).fetchall()
     return {'total':total,'items':[json.loads(r[0]) for r in records],'limit':limit,'offset':offset}
