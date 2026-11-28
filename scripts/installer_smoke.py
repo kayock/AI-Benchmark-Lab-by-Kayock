@@ -1,0 +1,41 @@
+"""Launch the installed application using its actual platform startup script."""
+import json
+import os
+import socket
+import subprocess
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT=Path(__file__).resolve().parents[1]
+with socket.socket() as s:
+    s.bind(('127.0.0.1',0))
+    port=s.getsockname()[1]
+with tempfile.TemporaryDirectory() as data:
+    env={**os.environ,'LAB_DATA':data,'LAB_PORT':str(port)}
+    windows=os.name=='nt'
+    args=['cmd.exe','/d','/c','start.bat'] if windows else ['sh','start.sh']
+    proc=subprocess.Popen(args,cwd=ROOT,env=env,creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if windows else 0)
+    try:
+        for _ in range(150):
+            if proc.poll() is not None: raise RuntimeError('Installed application exited')
+            try:
+                with urllib.request.urlopen(f'http://127.0.0.1:{port}/api/version',timeout=1) as r:
+                    assert json.load(r)['version']==(ROOT/'VERSION').read_text().strip()
+                break
+            except OSError: time.sleep(.2)
+        else: raise RuntimeError('Installed application did not become ready')
+        with urllib.request.urlopen(f'http://127.0.0.1:{port}/api/diagnostics',timeout=5) as r:
+            assert json.load(r)['database_counts']['endpoint']==3
+        print('Installed application startup and diagnostics passed')
+    finally:
+        if windows:
+            import signal
+            proc.send_signal(signal.CTRL_BREAK_EVENT)
+        else: proc.terminate()
+        try: proc.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            if windows: subprocess.run(['taskkill','/PID',str(proc.pid),'/T','/F'],check=False)
+            else: proc.kill()
+            proc.wait(timeout=10)

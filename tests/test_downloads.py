@@ -20,6 +20,7 @@ class Response:
         self.data=data
         self.status_code=status
         self.headers=headers or {}
+    def close(self): pass
     def __enter__(self): return self
     def __exit__(self,*args): pass
     def raise_for_status(self): pass
@@ -67,3 +68,26 @@ def test_unpinned_revision(model):
     model['revision']='main'
     with pytest.raises(ValueError,match='Immutable'):
         download_model(model)
+
+def test_redirect_rejected_before_network_contact(model):
+    with patch('lab.core.requests.get',return_value=Response(b'',302,{'Location':'https://127.0.0.1/private'})) as get:
+        with pytest.raises(ValueError,match='Untrusted'):
+            download_model(model)
+        assert get.call_count==1
+        assert get.call_args.kwargs['allow_redirects'] is False
+
+def test_hf_cdn_redirect(model):
+    with patch('lab.core.requests.get',side_effect=[Response(b'',302,{'Location':'https://cas-bridge.xethub.hf.co/fixture?signature=abc'}),Response(DATA)]) as get:
+        assert download_model(model)['verified']
+        assert get.call_count==2
+
+def test_publication_never_overwrites_existing_destination(model):
+    root=directory(model)
+    def progress(event):
+        if event['received']==len(DATA) and not event.get('verified'):
+            (root/'model.gguf').write_bytes(b'keep')
+    with patch('lab.core.requests.get',return_value=Response(DATA)):
+        with pytest.raises(ValueError,match='will not overwrite'):
+            download_model(model,progress)
+    assert (root/'model.gguf').read_bytes()==b'keep'
+    assert (root/'model.gguf.part').read_bytes()==DATA

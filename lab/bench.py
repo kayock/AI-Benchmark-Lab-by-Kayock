@@ -85,6 +85,7 @@ def infer(ep,model,prompt,settings,cancel):
                 text_size+=len(token)
                 if text_size>2_000_000: raise ValueError('Response exceeds safety limit')
     elapsed=time.perf_counter()-start
+    if cancel(): raise InterruptedError('Cancelled')
     if not terminal and not finish: raise RuntimeError('Incomplete stream')
     if first is None and not tool_calls: raise RuntimeError('No streamed text received')
     if oll and not stats.get('eval_count'): raise RuntimeError('Missing Ollama completion telemetry')

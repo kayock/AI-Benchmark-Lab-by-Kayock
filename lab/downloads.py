@@ -4,7 +4,7 @@ import re
 import shutil
 import threading
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urljoin
 from . import core
 
 LOCK=threading.Lock()
@@ -16,6 +16,30 @@ def digest(path,cancel=lambda:False):
             if cancel(): raise InterruptedError('Checksum cancelled; files retained')
             h.update(chunk)
     return h.hexdigest()
+
+def allowed_download_url(url):
+    u=urlparse(url)
+    host=u.hostname or ''
+    return (u.scheme=='https' and u.username is None and u.password is None
+            and u.port in (None,443) and not u.fragment
+            and (host=='huggingface.co' or host.endswith('.huggingface.co')
+                 or host=='hf.co' or host.endswith('.hf.co')
+                 or host=='huggingfaceusercontent.com' or host.endswith('.huggingfaceusercontent.com')))
+
+def open_download(url,headers,cancel):
+    # Validate every destination before contacting it, not after following redirects.
+    for _ in range(8):
+        if cancel(): raise InterruptedError('Download cancelled; partial retained')
+        if not allowed_download_url(url): raise ValueError('Untrusted download redirect')
+        response=core.requests.get(url,headers=headers,stream=True,timeout=(10,60),allow_redirects=False)
+        if response.status_code not in (301,302,303,307,308):
+            return response
+        try:
+            location=response.headers.get('Location')
+            if not location: raise ValueError('Download redirect missing location')
+            url=urljoin(url,location)
+        finally: response.close()
+    raise ValueError('Too many download redirects')
 
 def download_model(model, progress=lambda event: None, cancel=lambda: False):
     if model.get('source')!='huggingface' or model.get('incomplete_shards') or not model.get('files'):
@@ -34,7 +58,9 @@ def download_model(model, progress=lambda event: None, cancel=lambda: False):
         if not re.fullmatch(r'[a-fA-F0-9]{64}',item.get('sha256') or '') or type(item.get('size')) is not int or item['size']<=0:
             raise ValueError('Expected SHA-256 and size required for every shard')
     with LOCK:
-        root=core.ROOT/'downloads'/core.fingerprint([model['id'],revision])
+        parent=core.ROOT/'downloads'
+        root=parent/core.fingerprint([model['id'],revision])
+        if parent.is_symlink() or root.is_symlink(): raise ValueError('Unsafe download directory')
         root.mkdir(parents=True,exist_ok=True)
         if root.resolve().parent!=(core.ROOT/'downloads').resolve(): raise ValueError('Unsafe download directory')
         pending=[]
@@ -42,6 +68,7 @@ def download_model(model, progress=lambda event: None, cancel=lambda: False):
             final=root/Path(item['name']).name
             partial=final.with_suffix('.gguf.part')
             if final.is_symlink() or partial.is_symlink(): raise ValueError('Symbolic link in download destination')
+            if any(p.exists() and (not p.is_file() or p.stat().st_nlink!=1) for p in (final,partial)): raise ValueError('Unsafe non-regular or linked destination')
             if final.exists():
                 if final.stat().st_size==item['size'] and digest(final,cancel)==item['sha256'].lower(): continue
                 raise ValueError('Existing destination failed verification; will not overwrite')
@@ -57,7 +84,7 @@ def download_model(model, progress=lambda event: None, cancel=lambda: False):
             if offset<item['size']:
                 headers={'Accept-Encoding':'identity'}
                 if offset: headers['Range']=f'bytes={offset}-'
-                with core.requests.get(item['download_url'],headers=headers,stream=True,timeout=(10,60)) as r:
+                with open_download(item['download_url'],headers,cancel) as r:
                     r.raise_for_status()
                     if urlparse(r.url).scheme!='https': raise ValueError('Insecure download redirect')
                     if offset and r.status_code==206:
@@ -75,7 +102,10 @@ def download_model(model, progress=lambda event: None, cancel=lambda: False):
             if partial.stat().st_size!=item['size'] or digest(partial,cancel)!=item['sha256'].lower():
                 raise ValueError('Incomplete download or checksum mismatch; partial retained')
             if cancel(): raise InterruptedError('Download cancelled; partial retained')
-            partial.rename(final)
+            # Atomic no-clobber publication. A competing destination is never overwritten.
+            try: final.hardlink_to(partial)
+            except FileExistsError: raise ValueError('Destination appeared during download; will not overwrite')
+            partial.unlink()
             progress({'file':final.name,'received':item['size'],'size':item['size'],'verified':True})
         result={'directory':str(root),'revision':revision,'verified':True,'files':[str(root/Path(i['name']).name) for i in files]}
         core.put('model',model['id'],{**model,'download_evidence':result,'local_present':True})
