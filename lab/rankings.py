@@ -3,6 +3,19 @@ from .upgrade import hardware_key
 from .adapters import CONTROLS
 import statistics, collections, csv, io, math
 
+def cache_class(run):
+    """Treat absent or malformed optional telemetry as unknown, not zero."""
+    def mapping(value):
+        return value if isinstance(value, dict) else {}
+    stats = mapping(run.get('backend_stats'))
+    details = mapping(mapping(run.get('usage')).get('prompt_tokens_details'))
+    value = stats.get('cache_n')
+    if value is None:
+        value = details.get('cached_tokens')
+    if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+        return 'unknown'
+    return 'reused' if value > 0 else 'no-reuse'
+
 def leaderboard_data(jobs,runs):
     byid={r['id']:r for r in runs if 'id' in r}; output=[]
     for job in jobs:
@@ -17,9 +30,7 @@ def leaderboard_data(jobs,runs):
             settings=tasks[0][1]['settings']; cases=[(fingerprint(list(t['case'])),t.get('trial',0)) for _,t in tasks]
             identities={fingerprint(r.get('model_revision_evidence',{})) for r in rs}; urls={r.get('endpoint_url') for r in rs}; backends={r['runtime']['backend'] for r in rs}
             if len(identities)!=1 or len(urls)!=1 or len(backends)!=1 or len({r.get('version','0.2.0') for r in rs})!=1: continue
-            cache=[r.get('backend_stats',{}).get('cache_n',r.get('usage',{}).get('prompt_tokens_details',{}).get('cached_tokens')) for r in rs]
-            # Separate cold/warm or cache-reusing measurements when backend exposes them.
-            cache_classes=['unknown' if x is None else 'reused' if x>0 else 'no-reuse' for x in cache]
+            cache_classes=[cache_class(r) for r in rs]
             # Strict comparison cohort: actual identical full test coverage, requested settings, effective config, runtime family, hardware and protocol version.
             cohort=fingerprint({'cases':cases,'settings':settings,'hardware':next(iter(hw)),'runtime':next(iter(runtime)),'backend':rs[0]['runtime']['backend'],'version':rs[0].get('version','0.2.0'),'endpoint':ep,'endpoint_url':rs[0].get('endpoint_url'),'cache_classes':cache_classes,'protocols':[r.get('protocol') for r in rs]})
             def metrics(items):
