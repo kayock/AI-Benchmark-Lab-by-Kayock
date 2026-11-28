@@ -149,3 +149,51 @@ def delete(id:str,body:dict):
     r=requests.delete(endpoint_url(ep['url'],'/api/delete'),headers=headers(ep),json={'model':body['model']},timeout=30); r.raise_for_status(); key=id+':'+body['model']; m=get('model',key)
     if m: put('model',key,{**m,'installed':False,'inventory_missing':now()})
     return {'deleted':True}
+
+
+# One active download per application process. Partial files survive cancellation.
+DOWNLOAD_GUARD=threading.Lock()
+DOWNLOAD_STATE={}
+DOWNLOAD_CANCEL=threading.Event()
+
+@app.post('/api/downloads/start')
+def start_download(body:dict):
+    from .downloads import download_model
+    model_id=body.get('id')
+    if body.get('confirm') is not True or not isinstance(model_id,str):
+        raise HTTPException(400,'Explicit download confirmation and catalog ID required')
+    model=get('model',model_id)
+    if not model or model.get('source')!='huggingface':
+        raise HTTPException(404,'Discovered Hugging Face model required')
+    with DOWNLOAD_GUARD:
+        if DOWNLOAD_STATE.get('status') in ('running','cancelling'):
+            raise HTTPException(409,'A download is already active')
+        DOWNLOAD_CANCEL.clear()
+        DOWNLOAD_STATE.clear()
+        DOWNLOAD_STATE.update(id=model_id,status='running',progress=None)
+        def progress(event):
+            with DOWNLOAD_GUARD: DOWNLOAD_STATE['progress']=event
+        def work():
+            try:
+                result=download_model(model,progress,DOWNLOAD_CANCEL.is_set)
+                update={'status':'completed','result':result}
+            except InterruptedError:
+                update={'status':'cancelled'}
+            except Exception as exc:
+                update={'status':'error','error':str(exc)}
+            with DOWNLOAD_GUARD: DOWNLOAD_STATE.update(update)
+        threading.Thread(target=work,daemon=True).start()
+        return dict(DOWNLOAD_STATE)
+
+@app.get('/api/downloads/status')
+def download_status():
+    with DOWNLOAD_GUARD: return dict(DOWNLOAD_STATE)
+
+@app.post('/api/downloads/cancel')
+def cancel_download():
+    with DOWNLOAD_GUARD:
+        if DOWNLOAD_STATE.get('status') not in ('running','cancelling'):
+            raise HTTPException(409,'No active download')
+        DOWNLOAD_CANCEL.set()
+        DOWNLOAD_STATE['status']='cancelling'
+        return dict(DOWNLOAD_STATE)
