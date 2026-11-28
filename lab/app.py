@@ -420,6 +420,26 @@ def ollama_experiment(body:dict):
     except ValueError as exc: raise HTTPException(400,str(exc))
     finally: EXPERIMENT_DONE.set()
 
+@app.post('/api/experiments/residency')
+def backend_experiment(body:dict):
+    from .experiments import backend_residency
+    if body.get('confirm') is not True or not isinstance(body.get('endpoint'),str) or not isinstance(body.get('model'),str):
+        raise HTTPException(400,'Explicit confirmation, endpoint and exact model required')
+    ep=get('endpoint',body['endpoint'])
+    if not ep or kind(ep) not in ('lmstudio','llamacpp') or ep.get('managed'):
+        raise HTTPException(400,'External LM Studio or llama.cpp router required')
+    settings=validate_settings(body.get('settings',{}))
+    if set(settings)-{'context','max_tokens','temperature','timeout'}: raise HTTPException(400,'Unsupported residency settings')
+    with LOCK:
+        if not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')):
+            raise HTTPException(409,'Experiment requires idle queue')
+        EXPERIMENT_CANCEL.clear()
+        EXPERIMENT_DONE.clear()
+    try:
+        return backend_residency(ep,body['model'],settings,body.get('prompt','Return only the number 4.'),cancel=EXPERIMENT_CANCEL.is_set)
+    except ValueError as exc: raise HTTPException(400,str(exc))
+    finally: EXPERIMENT_DONE.set()
+
 @app.post('/api/managed/experiment/cancel')
 def cancel_experiment():
     with LOCK:

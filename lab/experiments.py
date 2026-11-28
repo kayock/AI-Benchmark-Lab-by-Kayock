@@ -103,3 +103,102 @@ def ollama_residency(ep,model,settings,prompt,allow_unload=False,cancel=lambda:F
         result['residency_policy']='Selected model may remain loaded after inference (five-minute keep_alive requested). No automatic cleanup unload.'
         core.put('experiment',result['id'],result)
     return result
+
+def backend_residency(ep,model,settings,prompt,cancel=lambda:False):
+    """Explicit load then two requests, with verified pre-load nonresidency.
+    Existing instances are not unloaded. Router models are left resident because
+    router load responses do not establish exclusive ownership.
+    """
+    import time
+    from .adapters import kind,root,post,unload_owned_lm_instance
+    backend=kind(ep)
+    if backend not in ('lmstudio','llamacpp'): raise ValueError('Unsupported residency backend')
+    if not isinstance(model,str) or not model or len(model)>512: raise ValueError('Exact model key required')
+    if not isinstance(prompt,str) or not prompt.strip() or len(prompt)>100000: raise ValueError('Invalid experiment prompt')
+    if set(settings)-{'context','max_tokens','temperature','timeout'}: raise ValueError('Unsupported residency settings')
+    result={'id':str(core.uuid.uuid4()),'version':VERSION,'timestamp':core.now(),'backend':backend,'endpoint':ep['id'],'model':model,'settings':settings,'prompt':prompt,'status':'error','measurements':[],
+        'scope':'Explicit nonresident model load, first inference after load, and resident repeat. Load request time is separate; prompt/OS caches and external clients uncontrolled.'}
+    owned=set()
+    def checkpoint():
+        if cancel(): raise InterruptedError('Experiment cancelled')
+    def inventory():
+        checkpoint()
+        if backend=='lmstudio':
+            items=core.fetch(root(ep),'/api/v1/models').get('models')
+            field='key'
+        else:
+            items=core.fetch(ep,'/models').get('data')
+            field='id'
+        if not isinstance(items,list) or any(not isinstance(m,dict) for m in items): raise ValueError('Invalid model inventory')
+        matches=[m for m in items if m.get(field)==model]
+        if len(matches)!=1: raise ValueError('Exact model key must be uniquely present')
+        return matches[0],items
+    def router_status(m):
+        status=m.get('status')
+        return status.get('value') if isinstance(status,dict) else status
+    try:
+        initial,items=inventory()
+        result['initial']=initial
+        checkpoint()
+        started=time.perf_counter()
+        if backend=='lmstudio':
+            if initial.get('type')!='llm' or initial.get('loaded_instances')!=[]: raise ValueError('An initially unloaded LLM is required; existing instances are preserved')
+            prior={i.get('id') for m in items for i in m.get('loaded_instances',[])}
+            reply=post(root(ep),'/api/v1/models/load',{'model':model,'context_length':settings['context'],'echo_load_config':True})
+            instance=reply.get('instance_id') or reply.get('model_instance_id')
+            if not isinstance(instance,str) or not instance or instance in prior: raise ValueError('New instance identity not established')
+            owned.add(instance)
+            result['load']={'request_s':time.perf_counter()-started,'backend_load_s':reply.get('load_time_seconds'),'instance':instance}
+            checkpoint()
+            def readback():
+                current,_=inventory()
+                matches=[i for i in current.get('loaded_instances',[]) if i.get('id')==instance]
+                if len(matches)!=1 or matches[0].get('config',{}).get('context_length')!=settings['context']: raise ValueError('Instance/context not verified')
+                if any(current.get(k)!=initial.get(k) for k in ('selected_variant','size_bytes')): raise ValueError('Model variant changed')
+                return matches[0]
+            exact=instance
+        else:
+            if router_status(initial)!='unloaded': raise ValueError('Router must report exact model unloaded; no existing model is unloaded')
+            reply=post(root(ep),'/models/load',{'model':model})
+            if reply.get('success') is not True: raise ValueError('Router load not acknowledged')
+            deadline=time.monotonic()+180
+            while True:
+                current,_=inventory()
+                state=router_status(current)
+                if state=='loaded': break
+                if time.monotonic()>=deadline: raise ValueError('Router load not verified')
+                checkpoint(); time.sleep(.25)
+            result['load']={'request_s':time.perf_counter()-started}
+            from urllib.parse import quote
+            def readback():
+                current,_=inventory()
+                if router_status(current)!='loaded': raise ValueError('Router residency not verified')
+                props=core.fetch(root(ep),'/props?model='+quote(model,safe=''))
+                context=props.get('default_generation_settings',{}).get('n_ctx',props.get('n_ctx'))
+                if context!=settings['context'] or not props.get('model_path'): raise ValueError('Router context/path not verified')
+                return {'context':context,'model_path':props['model_path'],'build_info':props.get('build_info')}
+            exact=model
+        baseline=readback()
+        for phase in ('first-after-explicit-load','resident-repeat'):
+            checkpoint()
+            before=readback()
+            if before!=baseline: raise ValueError('Runtime changed before inference')
+            measured=infer(ep,exact,prompt,settings,cancel)
+            checkpoint()
+            after_state=readback()
+            verified=after_state==baseline and measured.get('reported_model')==exact and tool_turn_complete(measured,settings)
+            result['measurements'].append({'phase':phase,'before':before,'after':after_state,'result':measured,'verified':verified})
+            if not verified: break
+        result['status']='completed' if len(result['measurements'])==2 and all(m['verified'] for m in result['measurements']) else 'incomplete'
+    except InterruptedError as exc: result.update(status='cancelled',error=str(exc))
+    except Exception as exc: result['error']=str(exc)
+    finally:
+        if backend=='lmstudio':
+            for instance in list(owned):
+                try: unload_owned_lm_instance(ep,instance,owned)
+                except Exception as exc: result.update(status='error',cleanup_error=str(exc))
+            result['residency_policy']='Cleanup targets only newly returned LM Studio instance IDs.'
+        else:
+            result['residency_policy']='Router model may remain loaded; no automatic unload because exclusive ownership is not established.'
+        core.put('experiment',result['id'],result)
+    return result
