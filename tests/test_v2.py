@@ -187,8 +187,8 @@ def fake_http():
         def reply(self,data):
             b=json.dumps(data).encode(); self.send_response(200); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b)
         def do_GET(self):
-            if self.path=='/api/ps': self.reply({'models':[{'name':'fixture','context_length':4096}]})
-            elif self.path=='/api/tags': self.reply({'models':[{'name':'fixture','size':1000,'details':{'family':'llama'}}]})
+            if self.path=='/api/ps': self.reply({'models':[{'name':'fixture','context_length':4096,'digest':'a'*64}]})
+            elif self.path=='/api/tags': self.reply({'models':[{'name':'fixture','digest':'a'*64,'size':1000,'details':{'family':'llama'}}]})
             else: self.send_error(404)
         def do_POST(self):
             d=json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))))
@@ -254,7 +254,7 @@ def test_http_tool_queue_and_optimization(fake_http):
         assert c.post('/api/jobs/'+job['id']+'/cancel').status_code==200; state['hold'].set()
 
 def test_ollama_preflight_load_readback():
-    ep={'type':'ollama','url':'http://localhost'}; loaded={'models':[{'name':'m','context_length':8192,'digest':'v1'}]}
+    ep={'type':'ollama','url':'http://localhost'}; loaded={'models':[{'name':'m','context_length':8192,'digest':'a'*64}]}
     with patch('lab.adapters.fetch',side_effect=[{'models':[]},loaded,loaded]),patch('lab.adapters.post',return_value={'load_duration':2000000000}) as f:
         e=adapters.prepare(ep,'m',{'context':8192,'require_verified':True}); assert e['verified'] and e['load_s']==2; assert f.call_args.args[1]=='/api/generate'; assert adapters.after(ep,'m',{'context':8192},e)['verified']
     with patch('lab.adapters.fetch',return_value={'models':[{'name':'m','context_length':4096}]}),patch('lab.adapters.post',return_value={}):
