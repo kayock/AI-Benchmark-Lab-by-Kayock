@@ -20,8 +20,12 @@ def init():
     with transaction() as c:
         c.executescript('''PRAGMA journal_mode=WAL;
         CREATE TABLE IF NOT EXISTS records(kind TEXT,id TEXT,body TEXT,PRIMARY KEY(kind,id));''')
+def encode_record(body):
+    """Reject new nonfinite JSON; preserve existing legacy records on disk."""
+    return json.dumps(body,allow_nan=False)
+
 def put(kind,id,body):
-    with transaction() as c: c.execute('INSERT OR REPLACE INTO records VALUES(?,?,?)',(kind,id,json.dumps(body)))
+    with transaction() as c: c.execute('INSERT OR REPLACE INTO records VALUES(?,?,?)',(kind,id,encode_record(body)))
 def update_record(kind,id,merge):
     """Serialize read-modify-write so concurrent catalog updates cannot be lost."""
     with transaction() as c:
@@ -29,7 +33,7 @@ def update_record(kind,id,merge):
         row=c.execute('SELECT body FROM records WHERE kind=? AND id=?',(kind,id)).fetchone()
         current=json.loads(row[0]) if row else None
         updated=merge(current)
-        c.execute('INSERT OR REPLACE INTO records VALUES(?,?,?)',(kind,id,json.dumps(updated)))
+        c.execute('INSERT OR REPLACE INTO records VALUES(?,?,?)',(kind,id,encode_record(updated)))
         return updated
 
 def archive_failed_run(id):

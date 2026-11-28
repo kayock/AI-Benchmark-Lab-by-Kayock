@@ -97,6 +97,7 @@ def download_model(model, progress=lambda event: None, cancel=lambda: False):
         root.mkdir(parents=True,exist_ok=True)
         if root.resolve().parent!=(core.ROOT/'downloads').resolve(): raise ValueError('Unsafe download directory')
         pending=[]
+        verified_files={}
         for item in files:
             final=root/Path(item['name']).name
             partial=final.with_suffix('.gguf.part')
@@ -106,7 +107,10 @@ def download_model(model, progress=lambda event: None, cancel=lambda: False):
                 partial.unlink()
             if any(p.exists() and (not p.is_file() or p.stat().st_nlink!=1) for p in (final,partial)): raise ValueError('Unsafe non-regular or linked destination')
             if final.exists():
-                if final.stat().st_size==item['size'] and digest(final,cancel)==item['sha256'].lower(): continue
+                before=partial_stamp(final)
+                if before and before[2]==item['size'] and digest(final,cancel)==item['sha256'].lower() and partial_stamp(final)==before:
+                    verified_files[final]=before
+                    continue
                 raise ValueError('Existing destination failed verification; will not overwrite')
             stamp=partial_stamp(partial)
             offset=stamp[2] if stamp else 0
@@ -150,7 +154,14 @@ def download_model(model, progress=lambda event: None, cancel=lambda: False):
             if (published.st_dev,published.st_ino,published.st_size,published.st_mtime_ns)!=verified_stamp[:4]:
                 raise ValueError('Published file differs from verified identity')
             partial.unlink()
+            published_stamp=partial_stamp(final)
+            if not published_stamp or published_stamp[:4]!=verified_stamp[:4]: raise ValueError('Published file changed after unlink')
+            verified_files[final]=published_stamp
             progress({'file':final.name,'received':item['size'],'size':item['size'],'verified':True})
+        if cancel(): raise InterruptedError('Download cancelled; verified files retained')
+        for final,stamp in verified_files.items():
+            if partial_stamp(final)!=stamp: raise ValueError('Verified shard changed before catalog publication')
+        if len(verified_files)!=len(files): raise ValueError('Incomplete verified shard evidence')
         result={'directory':str(root),'revision':revision,'verified':True,'files':[str(root/Path(i['name']).name) for i in files]}
         def merge(current):
             from .upgrade import same_catalog_revision
@@ -179,10 +190,11 @@ def reset_partials(model):
             partial=(root/name).with_suffix('.gguf.part')
             if partial.is_symlink() or (partial.exists() and not partial.is_file()):
                 raise ValueError('Unsafe partial file')
-            candidates.append(partial)
+            candidates.append((partial,partial_stamp(partial)))
         removed=[]
-        for partial in dict.fromkeys(candidates):
-            if partial.exists():
+        for partial,stamp in dict.fromkeys(candidates):
+            if stamp is not None:
+                if partial_stamp(partial)!=stamp: raise ValueError('Partial changed before reset')
                 partial.unlink()
                 removed.append(partial.name)
         return {'removed':removed}

@@ -48,8 +48,8 @@ def open_runtime_log(path):
     if path.is_symlink(): raise ValueError('Unsafe log destination')
     fd=os.open(path,flags,0o600)
     try:
-        info=os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or path.is_symlink() or not os.path.samestat(info,path.stat()):
+        info=handle_stat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or path.is_symlink() or file_stamp(info)!=file_stamp(path_stat(path)):
             raise ValueError('Unsafe log destination')
         os.ftruncate(fd,0)
         return os.fdopen(fd,'wb')
@@ -147,6 +147,7 @@ def status():
         result['running']=CHILD is not None and CHILD.poll() is None
         if CHILD is not None and CHILD.poll() is not None:
             result['exit_code']=CHILD.returncode
+            result['status']='exited'
         if not result['running']:
             prior=abandoned_record()
             if prior: result['prior_process']=prior; result['status']=prior['status']
@@ -242,11 +243,11 @@ def start(model,context,gpu_layers,port,cancel=lambda:False):
                             healthy=r.status_code==200
                         if healthy:
                             with session.get(base+'/v1/models',timeout=2,allow_redirects=False,stream=True) as models:
-                                inventory=bounded_json(models) if models.status_code==200 else {}
+                                inventory=bounded_json(models,deadline=deadline) if models.status_code==200 else {}
                             if inventory:
                                 ids=[m['id'] for m in inventory.get('data',[]) if m.get('id')]
                                 with session.get(base+'/props',timeout=2,allow_redirects=False,stream=True) as props:
-                                    data=bounded_json(props) if props.status_code==200 else None
+                                    data=bounded_json(props,deadline=deadline) if props.status_code==200 else None
                                 if data is not None and len(ids)==1:
                                     actual=(data.get('default_generation_settings') or {}).get('n_ctx',data.get('n_ctx'))
                                     reported=data.get('model_path')
