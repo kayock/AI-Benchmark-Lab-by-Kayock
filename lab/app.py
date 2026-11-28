@@ -61,6 +61,12 @@ def model_metadata(body:dict):
     if not m: raise HTTPException(404,'Unknown catalog entry')
     try: return enrich_model(m)
     except ValueError as e: raise HTTPException(400,str(e))
+@app.post('/api/local-models/scan')
+def local_model_scan(body:dict):
+    from .local_models import scan_local
+    if body.get('confirm') is not True: raise HTTPException(400,'Explicit directory scan confirmation required')
+    try: return scan_local(body.get('directory'))
+    except (OSError,ValueError) as exc: raise HTTPException(400,str(exc))
 @app.get('/api/models')
 def models(): return rows('model')
 @app.get('/api/recommend')
