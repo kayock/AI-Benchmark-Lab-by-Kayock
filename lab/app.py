@@ -132,7 +132,8 @@ def models(): return rows('model')
 @app.get('/api/recommend')
 def recommendations(context:int=4096,kv_mib:int|None=None,workload:str='conversation',precision:str='f16',placement:str='gpu'):
     if not 1<=context<=2000000 or (kv_mib is not None and kv_mib<0) or workload not in TASK_CATEGORIES or precision not in PRECISION or placement not in ('cpu','gpu'): raise HTTPException(400,'Invalid recommendation options')
-    return ranked_recommendations(rows('model'),hardware(),rows('run'),workload,context,precision,placement,kv_mib*2**20 if kv_mib is not None else None,jobs=rows('job'))
+    from .upgrade import managed_recommendation_models
+    return ranked_recommendations(managed_recommendation_models(rows('model')),hardware(),rows('run'),workload,context,precision,placement,kv_mib*2**20 if kv_mib is not None else None,jobs=rows('job'))
 @app.get('/api/cases')
 def cases(): return CASES
 def validate_settings(s):

@@ -80,6 +80,29 @@ def estimate(m,h,context=4096,precision='f16',placement='gpu',fallback=None):
     cfg=m.get('architecture_config') or {}; cfg=cfg if isinstance(cfg,dict) else {}; cfg=cfg.get('text_config',cfg); cfg=cfg if isinstance(cfg,dict) else {}; max_ctx=m.get('max_context') or cfg.get('max_position_embeddings')
     if isinstance(max_ctx,int) and context>max_ctx: label='Insufficient resources'; plan=[]; hybrid=None; split=None
     return dict(model=m,classification=label,estimated_bytes=need,context=context,evidence={'weight_bytes':size,'kv_bytes':kv,'kv_source':source,'precision':precision,'placement':placement,'per_gpu_free_bytes':free,'per_gpu_ids':[g.get('id') for g in devices],'allocation_method':'whole-layer hybrid approximation' if hybrid is not None else 'equal-layer approximation' if split is not None else 'single-device estimate or unavailable','per_gpu_estimated_allocation':plan,'estimated_cpu_bytes':hybrid['cpu_bytes'] if hybrid is not None else None,'estimated_cpu_layers':hybrid['cpu_layers'] if hybrid is not None else None,'ram_free_bytes':ram,'reserve_per_device':reserve,'model_max_context':max_ctx},note='Estimate only; equal-layer estimates do not establish exact tensor placement, runtime support, scratch buffers or remote hardware capacity; explicitly shared-memory devices are excluded from dedicated VRAM totals.')
+def managed_recommendation_models(models):
+    """Add verified active managed identity to its local catalog row without persisting stale hashes."""
+    from . import managed
+    try:
+        state=managed.status()
+        if not state.get('running') or state.get('status')!='ready': return models
+        ep=get('endpoint',managed.ENDPOINT)
+        if not ep or not ep.get('managed'): return models
+        exact=state.get('exact_model_id')
+        if not exact: return models
+        identity=managed.identity_for(ep,exact)
+        if managed.status().get('generation')!=state.get('generation'): return models
+    except (OSError,ValueError,RuntimeError): return models
+    return [{**m,'recommendation_identity':{'name':exact,'endpoint':ep['id'],**identity}} if m.get('id')==state.get('model_id') and m.get('source')=='local-gguf' else m for m in models]
+
+def recommendation_matches(model,group):
+    from .rankings import strong_digest
+    identity=model.get('recommendation_identity') or model
+    revision=group.get('model_revision_evidence') or {}
+    return (group.get('model')==identity.get('name') and group.get('endpoint')==identity.get('endpoint')
+            and strong_digest(identity.get('digest')) and identity['digest']==revision.get('digest')
+            and identity.get('digest_scheme')==revision.get('digest_scheme'))
+
 def ranked_recommendations(models,h,runs,task,context,precision,placement,fallback,jobs=None):
     from .rankings import leaderboard_data
     groups=leaderboard_data(jobs or [],runs) if jobs else []
@@ -96,7 +119,7 @@ def ranked_recommendations(models,h,runs,task,context,precision,placement,fallba
         # Only explicit catalog tags, not name-based guesses.
         aliases={'coding':{'code','code-generation','text-to-code'},'math':{'math','mathematics'},'tools':{'tool-calling','function-calling'},'agent':{'agent','agentic'},'conversation':{'conversational','chat'},'assistant':{'conversational','chat'},'context':{'long-context'},'science':{'science'},'creative':{'creative-writing'}}
         matched=sorted(tags & aliases.get(task,set())); evidence.extend('Source tag: '+t for t in matched)
-        eligible=[g for g in common if g['model']==m.get('name') and g['endpoint']==m.get('endpoint') and m.get('digest') and m['digest']==g.get('model_revision_evidence',{}).get('digest')]
+        eligible=[g for g in common if recommendation_matches(m,g)]
         # A missing strong model digest is not proof of identity.
         group=eligible[0] if eligible else None
         selected=[v for k,v in group['categories'].items() if not cats or k in cats] if group else []
