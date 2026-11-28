@@ -216,7 +216,7 @@ def test_http_pause_resume_cancel(fake_http):
 def test_restart_recovery_and_legacy_data():
     core.put('endpoint','old',{'id':'old','type':'ollama','url':'http://127.0.0.1:9999'}); core.put('run','old-run',{'id':'old-run','status':'success','settings':{'context':1024}}); core.put('job','old-job',{'id':'old-job','status':'running','tasks':[]}); core.put('settings','main',{'custom':True})
     with TestClient(app,base_url='http://127.0.0.1') as c:
-        assert core.get('job','old-job')['status']=='paused'; assert core.get('settings','main')['custom']; assert c.get('/api/runs').json()[0]['id']=='old-run'; assert c.get('/api/leaderboard').json()==[]; assert c.get('/api/version').json()=={'version':'0.2.1'}
+        assert core.get('job','old-job')['status']=='paused'; assert core.get('settings','main')['custom']; assert c.get('/api/runs').json()[0]['id']=='old-run'; assert c.get('/api/leaderboard').json()==[]; assert c.get('/api/version').json()=={'version':'0.2.2'}
         assert c.post('/api/jobs',json={'targets':[{'endpoint':'old','model':'m','settings':{'_tool_messages':[]}}]}).status_code==400
 
 
@@ -273,3 +273,21 @@ def test_credentials_and_inventory(monkeypatch):
     core.put('model','e:old',{'id':'e:old','endpoint':'e','installed':True})
     core.reconcile_inventory({'id':'e'},[])
     assert core.get('model','e:old')['installed'] is False
+
+def test_tool_interaction_aggregation():
+    a={'completion_tokens':10,'prompt_tokens':20,'generation_tps':5,'prompt_processed_tokens':20,'prompt_tps':10,'ttft_s':0.2}
+    b={'completion_tokens':30,'prompt_tokens':50,'generation_tps':15,'prompt_processed_tokens':50,'prompt_tps':25,'ttft_s':0.3}
+    r=bench.aggregate_tool_turns([a,b],5)
+    assert r['completion_tokens']==40 and r['prompt_tokens']==70
+    assert r['generation_tps']==10 and r['total_s']==5
+    assert r['interaction_turns']==2 and r['ttft_s']==0.2
+    assert bench.aggregate_tool_turns([a,{**b,'generation_tps':None}],5)['generation_tps'] is None
+
+def test_mixed_measurement_revisions_excluded():
+    t={'endpoint':'e','model':'m','settings':{},'case':['math','2+2','4'],'trial':0}
+    j={'id':'j','status':'completed','tasks':[t,{**t,'trial':1}]}
+    r={'status':'success','verification':'verified','hardware':H,'runtime':{'applied':{},'backend':'ollama'},'category':'math','score':1,'generation_tps':7}
+    assert leaderboard_data([j],[{**r,'id':'j:0','version':'0.2.1'},{**r,'id':'j:1','version':'0.2.2'}])==[]
+    result=leaderboard_data([j],[{**r,'id':'j:0','version':'0.2.2'},{**r,'id':'j:1','version':'0.2.2','score':0}])[0]
+    assert result['unique_scored_cases']==1 and result['repeated_cases']==1
+    assert result['case_macro_accuracy']==0.5 and result['mean_repeat_score_range']==1
