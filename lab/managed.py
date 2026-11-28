@@ -3,6 +3,8 @@
 Never attach to, signal, or adopt an existing process. No shell or arbitrary
 command-line flags. A local catalog model must still match its scanned files.
 """
+import os
+import stat
 import socket
 import uuid
 import subprocess
@@ -13,6 +15,8 @@ from . import core
 
 LOCK=threading.RLock()
 CHILD=None
+LOG_THREAD=None
+LOG_LIMIT=16*1024*1024
 STATE={}
 ENDPOINT='lab-managed-llamacpp'
 RECORD='managed-process'
@@ -36,6 +40,38 @@ def abandoned_record():
         return {**record,'status':'unknown','note':'Cannot verify previous child identity; refusing to launch another managed process.'}
     return {**record,'status':'abandoned','note':'Prior child remains alive. No automatic adoption or termination; use its original owner or stop it explicitly outside the lab.'}
 
+
+def open_runtime_log(path):
+    # Do not truncate until the opened descriptor has been validated.
+    flags=os.O_WRONLY|os.O_CREAT|getattr(os,'O_BINARY',0)|getattr(os,'O_NOFOLLOW',0)
+    if path.is_symlink(): raise ValueError('Unsafe log destination')
+    fd=os.open(path,flags,0o600)
+    try:
+        info=os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or path.is_symlink() or not os.path.samestat(info,path.stat()):
+            raise ValueError('Unsafe log destination')
+        os.ftruncate(fd,0)
+        return os.fdopen(fd,'wb')
+    except BaseException:
+        os.close(fd)
+        raise
+
+def drain_log(stream,log,limit=LOG_LIMIT):
+    """Keep a bounded prefix and drain the rest, even after disk write failure."""
+    remaining=limit
+    try:
+        with stream,log:
+            while True:
+                chunk=stream.read(65536)
+                if not chunk: break
+                if remaining:
+                    try:
+                        log.write(chunk[:remaining])
+                        remaining-=min(len(chunk),remaining)
+                    except OSError:
+                        remaining=0
+    except OSError:
+        pass
 
 def model_path(model):
     if not model or model.get('source')!='local-gguf' or model.get('incomplete_shards') or model.get('metadata_error') or not model.get('files'):
@@ -71,7 +107,7 @@ def status():
         return result
 
 def stop():
-    global CHILD
+    global CHILD, LOG_THREAD
     with LOCK:
         if CHILD is not None:
             if CHILD.poll() is None:
@@ -80,6 +116,9 @@ def stop():
                 except subprocess.TimeoutExpired:
                     CHILD.kill(); CHILD.wait(timeout=10)
             CHILD=None
+            if LOG_THREAD is not None:
+                LOG_THREAD.join(timeout=10)
+                LOG_THREAD=None
             if STATE.get('generation'):
                 record=core.get(RECORD,'active')
                 if record and record.get('generation')==STATE['generation']:
@@ -102,7 +141,7 @@ def require_owned(ep):
             raise ValueError('Managed listening socket ownership lost')
 
 def start(model,context,gpu_layers,port,cancel=lambda:False):
-    global CHILD
+    global CHILD, LOG_THREAD
     with LOCK:
         if cancel(): raise InterruptedError('Managed startup cancelled')
         if CHILD is not None and CHILD.poll() is None: raise ValueError('Managed server already running')
@@ -120,8 +159,20 @@ def start(model,context,gpu_layers,port,cancel=lambda:False):
         logfile=logdir/'llama-server.log'
         if logfile.is_symlink() or logdir.is_symlink() or (logfile.exists() and (not logfile.is_file() or logfile.stat().st_nlink!=1)): raise ValueError('Unsafe log destination')
         started=time.monotonic()
-        with logfile.open('wb') as log:
-            CHILD=subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,shell=False)
+        log=open_runtime_log(logfile)
+        try:
+            CHILD=subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,shell=False)
+        except BaseException:
+            log.close()
+            raise
+        LOG_THREAD=threading.Thread(target=drain_log,args=(CHILD.stdout,log),daemon=True)
+        try:
+            LOG_THREAD.start()
+        except BaseException:
+            CHILD.kill(); CHILD.wait()
+            CHILD.stdout.close(); log.close()
+            CHILD=None; LOG_THREAD=None
+            raise
         STATE.clear(); STATE.update(status='starting',port=port,context=context,gpu_layers=gpu_layers,model_id=model['id'],pid=CHILD.pid,generation=uuid.uuid4().hex)
         ep={'id':ENDPOINT,'type':'openai','backend':'llamacpp','url':f'http://127.0.0.1:{port}/v1','managed':True,'generation':STATE['generation']}
         try:

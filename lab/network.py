@@ -40,7 +40,7 @@ def bounded_lines(response,cancel=lambda:False,deadline=None,max_line=2_100_000)
             if len(line)>max_line: raise ValueError('Stream event too large')
             yield line
         return
-    for chunk in response.iter_content(chunk_size=1024):
+    for chunk in response.iter_content(chunk_size=1):
         checkpoint()
         if not chunk: continue
         start=0
