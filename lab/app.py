@@ -100,6 +100,11 @@ def scan(id:str):
     return reconcile_inventory(ep,inventory_v2(ep))
 @app.get('/api/discover')
 def search(q:str): return discover_v2(q)
+@app.get('/api/discover/ollama')
+def discover_ollama(tag:str):
+    from .ollama_catalog import lookup
+    try: return lookup(tag)
+    except ValueError as exc: raise HTTPException(400,str(exc))
 @app.post('/api/model-metadata')
 def model_metadata(body:dict):
     m=get('model',body.get('id'))

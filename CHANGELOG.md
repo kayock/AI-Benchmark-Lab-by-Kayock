@@ -1,5 +1,7 @@
 ## 0.2.3 — audit remediation baseline
 
+- Reconciled public Ollama registry discovery from the recovered 0.7.0 archive, with bounded responses and stricter integrity checks.
+
 - Read-only backend model/context inspection and URL normalization.
 - Queue and download worker shutdown ownership; failed LM Studio load cleanup.
 - Whole-layer hybrid memory estimates; independent GPU allocations.

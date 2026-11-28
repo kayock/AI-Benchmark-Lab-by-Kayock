@@ -104,3 +104,5 @@ See COMPLETION.md for current scope and evidence. No physical GPU or real model 
 ### Source packaging
 
 Run `python scripts/package_release.py` from a Git checkout. The allowlisted source ZIP and SHA-256 sidecar appear under `dist/`; the CI package job extracts and installs the archive before uploading it as an Actions artifact. No models, databases, virtual environments or private settings are packaged. A package artifact is not a hardware qualification or a tagged final release.
+
+Public Ollama discovery: enter an exact public library name or name:tag in Discovery. The registry lookup caches bounded manifest/config metadata and checks the config digest. It does not pull weights, install a model or prove benchmark capabilities. Redirected registry responses are refused.
