@@ -105,7 +105,28 @@ def execute_tool(call):
     if not isinstance(a,dict): raise ValueError('Tool arguments must be an object')
     if set(a)!={'a','b'} or any(type(v)!=int or abs(v)>10**9 for v in a.values()): raise ValueError('Invalid tool arguments')
     return str(a['a']+a['b'])
+def aggregate_tool_turns(turns, wall_s):
+    """Aggregate complete interaction; never substitute missing telemetry."""
+    def total(key):
+        values=[t.get(key) for t in turns]
+        return sum(values) if all(type(v) in (int,float) and v>=0 for v in values) else None
+    def rate(count_key,rate_key):
+        counts=[t.get(count_key) for t in turns]
+        rates=[t.get(rate_key) for t in turns]
+        if not all(type(c) in (int,float) and c>=0 and type(r) in (int,float) and r>0 for c,r in zip(counts,rates)): return None
+        duration=sum(c/r for c,r in zip(counts,rates))
+        return sum(counts)/duration if duration else None
+    return {'total_s':wall_s,'ttft_s':turns[0].get('ttft_s'),
+            'completion_tokens':total('completion_tokens'),'prompt_tokens':total('prompt_tokens'),
+            'load_s':total('load_s'),'generation_tps':rate('completion_tokens','generation_tps'),
+            'prompt_tps':rate('prompt_processed_tokens','prompt_tps'),
+            'prompt_processed_tokens':total('prompt_processed_tokens'),
+            'observed_text_span_s':None,'interaction_turns':len(turns),
+            'telemetry_scope':'complete tool interaction; rates aggregate backend-reported token durations',
+            'turn_metrics':[{k:t.get(k) for k in ('total_s','ttft_s','completion_tokens','prompt_tokens','generation_tps','prompt_tps','finish_reason','reported_model','backend_stats','usage')} for t in turns]}
+
 def tool_test(ep,model,case,settings,cancel):
+    interaction_start=time.perf_counter()
     first=infer(ep,model,case[1],{**settings,'_tool_schema':TOOL_SCHEMA},cancel); calls=first['tool_calls']
     if len(calls)!=1: return {**first,'tool_evidence':{'executed':False},'score':0,'scoring':'Exactly one tool call required'}
     call=calls[0]
@@ -113,7 +134,7 @@ def tool_test(ep,model,case,settings,cancel):
     except (ValueError,TypeError,KeyError) as exc: return {**first,'tool_evidence':{'executed':False,'call':call,'rejection':str(exc)},'score':0,'scoring':'Unsafe or invalid tool request rejected'}
     operands=re.search(r'sum of (\d+) and (\d+)',case[1]); actual=json.loads(call['arguments']); correct_args=operands is not None and sorted(actual.values())==sorted(map(int,operands.groups())); oll=ep['type']=='ollama'; args=json.loads(call['arguments']) if oll else call['arguments']; tc={'function':{'name':call['name'],'arguments':args}} if oll else {'id':call['id'],'type':'function','function':{'name':call['name'],'arguments':args}}
     messages=[{'role':'user','content':case[1]},{'role':'assistant','content':first['response'],'tool_calls':[tc]},{'role':'tool','content':result,**({'tool_name':'add'} if oll else {'tool_call_id':call['id']})}]
-    second=infer(ep,model,case[1],{**settings,'_tool_messages':messages},cancel); ok=correct_args and result==case[2] and second['response'].strip()==case[2]; return {**second,'tool_evidence':{'executed':True,'call':call,'result':result,'first_response':first,'messages':messages},'score':int(ok),'scoring':'Allowlisted tool executed and final answer checked; telemetry is final turn only'}
+    second=infer(ep,model,case[1],{**settings,'_tool_messages':messages},cancel); ok=correct_args and result==case[2] and second['response'].strip()==case[2]; return {**second,**aggregate_tool_turns([first,second],time.perf_counter()-interaction_start),'tool_evidence':{'executed':True,'call':call,'result':result,'first_response':first,'messages':messages},'score':int(ok),'scoring':'Allowlisted tool executed and final answer checked; telemetry covers both inference turns and tool execution wall time'}
 def recover_jobs():
     with LOCK:
         for j in rows('job'):
@@ -164,7 +185,7 @@ def run_queue(stop_worker=None):
                         record['endpoint_url']=ep['url']
                         record['measurement_scope']='inference request; runtime setup load reported separately'
                         record['protocol']='lmstudio-native-v1' if kind(ep)=='lmstudio' and not evidence.get('legacy_openai') and case[0]!='tool_execution' and 'seed' not in task['settings'] else 'ollama-chat' if kind(ep)=='ollama' else 'openai-chat'
-                        if record.get('reported_model') is not None and record['reported_model'] not in (task['model'],evidence['model']): evidence['verified']=False
+                        if any(m is not None and m not in (task['model'],evidence['model']) for m in [record.get('reported_model')]+[t.get('reported_model') for t in record.get('turn_metrics',[])]): evidence['verified']=False
                         record['model_revision_evidence']={'model_path':evidence.get('model_path'),'digest':evidence.get('readback',{}).get('digest'),'variant':evidence.get('variant'),'size':evidence.get('model_size'),'build_info':evidence.get('build_info')}
                         record['model_identity']=get('model',ep['id']+':'+task['model']) or {}
                         if cancelled(): raise InterruptedError()
