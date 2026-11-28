@@ -28,6 +28,9 @@ def build_suite():
     for i in range(1,13):
         # Actual tool is deterministic, allowlisted and uses no external side effects.
         add('tool_execution',('easy','medium','hard')[i%3],f'Use the available add tool to calculate the sum of {i*13} and {i*7+3}. Return only the integer result after receiving the tool result.',i*20+3)
+    for i in range(1,13):
+        a,b,c=i*17+3,i*11+5,i*7+9
+        add('tool_execution','hard',f'Use the add tool to add {a} and {b}, then use the add tool again to add its result and {c}. Return only the final integer after both tool results.',a+b+c)
     # Curated, non-template checks complement the reproducible numeric variants.
     curated=[
         ('math','medium','A tank is 3/5 full. Removing 18 liters leaves it 3/10 full. What is the tank capacity in liters? Integer only.',60),
