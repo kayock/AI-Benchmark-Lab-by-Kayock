@@ -1,3 +1,14 @@
+## 0.2.3 — audit remediation baseline
+
+- Read-only backend model/context inspection and URL normalization.
+- Queue and download worker shutdown ownership; failed LM Studio load cleanup.
+- Whole-layer hybrid memory estimates; independent GPU allocations.
+- Stream identity and truncated tool request protection.
+- Download reset, paginated history, full export, local diagnostics.
+- Evidence-gated host RAM and parameter efficiency metrics.
+- Single version source. Historical measurements retain their original revision.
+- Managed runtime, cold/warm experiments and physical qualification remain pending.
+
 # Changelog
 
 ## 0.2.2

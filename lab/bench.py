@@ -1,5 +1,6 @@
 import re, statistics
 from .core import *
+from .version import VERSION
 from .adapters import kind, prepare, after, telemetry, lm_native_infer, unload_owned_lm_instance
 from .suite import CASES_V2, DIFFICULTY
 from .upgrade import hardware_key
@@ -256,7 +257,7 @@ def run_queue(stop_worker=None):
                     if previous:
                         previous['id']=rid+':attempt:'+str(uuid.uuid4()); put('attempt',previous['id'],previous)
                     ep=get('endpoint',task['endpoint']); case=tuple(task['case']); samples=[]; stop=threading.Event(); th=None
-                    record=dict(id=rid,job=jid,model=task['model'],endpoint=task['endpoint'],category=case[0],prompt=case[1],expected=case[2],settings=task['settings'],timestamp=now(),fingerprint=fingerprint(task),hardware=hardware(),trial=task.get('trial',0),case_id=fingerprint(list(case)),difficulty=DIFFICULTY.get(fingerprint(list(case)),'legacy/custom'),verification='incomplete',version='0.2.2')
+                    record=dict(id=rid,job=jid,model=task['model'],endpoint=task['endpoint'],category=case[0],prompt=case[1],expected=case[2],settings=task['settings'],timestamp=now(),fingerprint=fingerprint(task),hardware=hardware(),trial=task.get('trial',0),case_id=fingerprint(list(case)),difficulty=DIFFICULTY.get(fingerprint(list(case)),'legacy/custom'),verification='incomplete',version=VERSION)
                     try:
                         if not ep: raise ValueError('Endpoint missing')
                         if task.get('endpoint_fingerprint') and fingerprint(ep)!=task['endpoint_fingerprint']: raise ValueError('Endpoint changed since queue creation; submit a new job')

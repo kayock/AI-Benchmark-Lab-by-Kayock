@@ -16,6 +16,41 @@ def cache_class(run):
         return 'unknown'
     return 'reused' if value > 0 else 'no-reuse'
 
+def finite_number(value, positive=False):
+    return type(value) in (int,float) and math.isfinite(value) and (value>0 if positive else value>=0)
+
+def efficiency_metrics(items):
+    """Compare whole-host peaks, not model-only memory or summed GPU peaks."""
+    ram=[]; gpu_by_id=collections.defaultdict(list); gpu_sets=[]
+    parameter_counts=[]
+    for r in items:
+        t=r.get('telemetry') or {}
+        peak=t.get('peak_system_ram_used')
+        if t.get('scope')=='whole local system, not remote backend or isolated model process' and finite_number(peak,True):
+            ram.append(peak)
+            g=t.get('per_gpu') or {}
+            if isinstance(g,dict):
+                gpu_sets.append(set(g))
+                for identifier,values in g.items():
+                    if isinstance(values,dict) and finite_number(values.get('peak_used_mib')):
+                        gpu_by_id[identifier].append(values['peak_used_mib'])
+        identity=r.get('model_identity') or {}
+        evidence=r.get('model_revision_evidence') or {}
+        # Strong digest required; a cached name alone does not prove parameter identity.
+        if identity.get('digest') and identity['digest']==evidence.get('digest') and type(identity.get('parameters')) is int and identity['parameters']>0:
+            parameter_counts.append(identity['parameters'])
+    complete_ram=len(ram)==len(items) and bool(items)
+    peak_ram=max(ram) if complete_ram else None
+    gpu_peaks={k:max(v) for k,v in gpu_by_id.items() if len(v)==len(items) and all(k in g for g in gpu_sets)}
+    params=parameter_counts[0] if len(parameter_counts)==len(items) and len(set(parameter_counts))==1 and items else None
+    scores=[r['score'] for r in items if finite_number(r.get('score')) and r['score']<=1]
+    accuracy=statistics.mean(scores) if scores else None
+    return {'peak_system_ram_used':peak_ram,'per_gpu_peak_used_mib':gpu_peaks,
+            'memory_samples':len(ram),'parameters_verified':params,
+            'accuracy_per_gib_system_ram':accuracy/(peak_ram/2**30) if accuracy is not None and peak_ram else None,
+            'accuracy_per_billion_parameters':accuracy/(params/1e9) if accuracy is not None and params else None,
+            'memory_scope':'Whole host sampled peak; not model-only memory. Independent GPU peaks are not summed.'}
+
 def leaderboard_data(jobs,runs):
     byid={r['id']:r for r in runs if 'id' in r}; output=[]
     for job in jobs:
@@ -35,7 +70,7 @@ def leaderboard_data(jobs,runs):
             cohort=fingerprint({'cases':cases,'settings':settings,'hardware':next(iter(hw)),'runtime':next(iter(runtime)),'backend':rs[0]['runtime']['backend'],'version':rs[0].get('version','0.2.0'),'endpoint':ep,'endpoint_url':rs[0].get('endpoint_url'),'cache_classes':cache_classes,'protocols':[r.get('protocol') for r in rs]})
             def metrics(items):
                 scores=[r['score'] for r in items if r.get('score') is not None]
-                eligible=[r for r in items if r.get('category')!='tool_execution']; speeds=[r['generation_tps'] for r in eligible if isinstance(r.get('generation_tps'),(int,float)) and math.isfinite(r['generation_tps']) and r['generation_tps']>0]; latencies=[r['ttft_s'] for r in eligible if isinstance(r.get('ttft_s'),(int,float)) and math.isfinite(r['ttft_s']) and r['ttft_s']>=0]
+                eligible=[r for r in items if r.get('category')!='tool_execution']; speeds=[r['generation_tps'] for r in eligible if finite_number(r.get('generation_tps'),True)]; latencies=[r['ttft_s'] for r in eligible if finite_number(r.get('ttft_s'))]
                 # Repeated trials are correlated; report empirical dispersion, not a misleading binomial confidence interval.
                 by_case=collections.defaultdict(list)
                 for r in items:
@@ -43,7 +78,7 @@ def leaderboard_data(jobs,runs):
                 case_means=[statistics.mean(v) for v in by_case.values()]
                 repeat_ranges=[max(v)-min(v) for v in by_case.values() if len(v)>1]
                 tool_times=[r.get('total_s') for r in items if r.get('category')=='tool_execution' and r.get('interaction_turns',0)>=2]
-                return {'unique_scored_cases':len(case_means),'case_macro_accuracy':statistics.mean(case_means) if case_means else None,'repeated_cases':len(repeat_ranges),'mean_repeat_score_range':statistics.mean(repeat_ranges) if repeat_ranges else None,'generation_tps_iqr':statistics.quantiles(speeds,n=4,method='inclusive')[2]-statistics.quantiles(speeds,n=4,method='inclusive')[0] if len(speeds)>=4 and len(speeds)==len(eligible) else None,'tool_interaction_median_s':statistics.median(tool_times) if tool_times and all(type(t) in (int,float) and math.isfinite(t) and t>=0 for t in tool_times) else None,'accuracy':sum(scores)/len(scores) if scores else None,'scored':len(scores),'generation_tps':statistics.median(speeds) if eligible and len(speeds)==len(eligible) else None,'speed_samples':len(speeds),'speed_eligible':len(eligible),'ttft_s':statistics.median(latencies) if eligible and len(latencies)==len(eligible) else None,'runs':len(items)}
+                return {**efficiency_metrics(items),'unique_scored_cases':len(case_means),'case_macro_accuracy':statistics.mean(case_means) if case_means else None,'repeated_cases':len(repeat_ranges),'mean_repeat_score_range':statistics.mean(repeat_ranges) if repeat_ranges else None,'generation_tps_iqr':statistics.quantiles(speeds,n=4,method='inclusive')[2]-statistics.quantiles(speeds,n=4,method='inclusive')[0] if len(speeds)>=4 and len(speeds)==len(eligible) else None,'tool_interaction_median_s':statistics.median(tool_times) if tool_times and all(type(t) in (int,float) and math.isfinite(t) and t>=0 for t in tool_times) else None,'accuracy':sum(scores)/len(scores) if scores else None,'scored':len(scores),'generation_tps':statistics.median(speeds) if eligible and len(speeds)==len(eligible) else None,'speed_samples':len(speeds),'speed_eligible':len(eligible),'ttft_s':statistics.median(latencies) if eligible and len(latencies)==len(eligible) else None,'runs':len(items)}
             categories={c:metrics([r for r in rs if r['category']==c]) for c in sorted({r['category'] for r in rs})}
             optimization_cohort=fingerprint({'cases':cases,'sampling':{k:v for k,v in settings.items() if k not in CONTROLS},'hardware':next(iter(hw)),'backend':rs[0]['runtime']['backend'],'endpoint':ep,'endpoint_url':rs[0].get('endpoint_url'),'model':model,'version':rs[0].get('version','0.2.0'),'identity':next(iter(identities)),'cache_classes':cache_classes,'protocols':[r.get('protocol') for r in rs]})
             output.append(dict(optimization_cohort=optimization_cohort,model=model,endpoint=ep,config=config,hardware=next(iter(hw)),cohort=cohort,job=job['id'],settings=settings,**metrics(rs),categories=categories,verification='verified',runtime=rs[0]['runtime']['applied'],cache_classes=cache_classes,model_revision_evidence=rs[0].get('model_revision_evidence',{})))

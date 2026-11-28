@@ -227,7 +227,7 @@ def test_http_pause_resume_cancel(fake_http):
 def test_restart_recovery_and_legacy_data():
     core.put('endpoint','old',{'id':'old','type':'ollama','url':'http://127.0.0.1:9999'}); core.put('run','old-run',{'id':'old-run','status':'success','settings':{'context':1024}}); core.put('job','old-job',{'id':'old-job','status':'running','tasks':[]}); core.put('settings','main',{'custom':True})
     with TestClient(app,base_url='http://127.0.0.1') as c:
-        assert core.get('job','old-job')['status']=='paused'; assert core.get('settings','main')['custom']; assert c.get('/api/runs').json()[0]['id']=='old-run'; assert c.get('/api/leaderboard').json()==[]; assert c.get('/api/version').json()=={'version':'0.2.2'}
+        assert core.get('job','old-job')['status']=='paused'; assert core.get('settings','main')['custom']; assert c.get('/api/runs').json()[0]['id']=='old-run'; assert c.get('/api/leaderboard').json()==[]; assert c.get('/api/version').json()=={'version':app.version}
         assert c.post('/api/jobs',json={'targets':[{'endpoint':'old','model':'m','settings':{'_tool_messages':[]}}]}).status_code==400
 
 

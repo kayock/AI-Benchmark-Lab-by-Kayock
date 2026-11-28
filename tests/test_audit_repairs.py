@@ -49,3 +49,36 @@ def test_reset_retains_verified_weights(tmp_path,monkeypatch):
     assert reset_partials(model)=={'removed':['model.gguf.part']}
     assert final.read_bytes()==b'verified' and not partial.exists()
     assert reset_partials(model)=={'removed':[]}
+
+from lab.rankings import efficiency_metrics
+from lab.version import VERSION
+from lab.app import app
+from fastapi.testclient import TestClient
+
+def test_efficiency_requires_complete_evidence():
+    record={'score':1,'telemetry':{'scope':'whole local system, not remote backend or isolated model process','peak_system_ram_used':2**30,'per_gpu':{'a':{'peak_used_mib':100},'b':{'peak_used_mib':200}}},'model_identity':{'digest':'fixture','parameters':2*10**9},'model_revision_evidence':{'digest':'fixture'}}
+    m=efficiency_metrics([record])
+    assert m['accuracy_per_gib_system_ram']==1
+    assert m['accuracy_per_billion_parameters']==0.5
+    assert m['per_gpu_peak_used_mib']=={'a':100,'b':200}
+    missing=efficiency_metrics([record,{'score':0}])
+    assert missing['accuracy_per_gib_system_ram'] is None and missing['accuracy_per_billion_parameters'] is None
+    assert missing['per_gpu_peak_used_mib']=={}
+
+def test_history_diagnostics_and_exports(tmp_path,monkeypatch):
+    monkeypatch.setattr(core,'ROOT',tmp_path)
+    monkeypatch.setattr(core,'DB',tmp_path/'lab.sqlite3')
+    with TestClient(app,base_url='http://127.0.0.1') as c:
+        for i in range(3):
+            core.put('run',str(i),{'id':str(i),'model':'fixture','response':'full evidence','score':1})
+        core.put('attempt','a',{'id':'a','status':'error'})
+        page=c.get('/api/runs/page?limit=2').json()
+        assert page['total']==4 and len(page['items'])==2
+        assert 'response' not in page['items'][1]
+        assert c.get('/api/runs/detail/run/2').json()['response']=='full evidence'
+        assert c.get('/api/runs/detail/endpoint/ollama').status_code==404
+        assert c.get('/api/runs/page?limit=201').status_code==400
+        assert len(c.get('/api/export.json').json())==4
+        d=c.get('/api/diagnostics').json()
+        assert d['database_counts']['run']==3 and d['version']==VERSION
+        assert c.get('/api/version').json()['version']==VERSION
