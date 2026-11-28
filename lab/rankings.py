@@ -16,6 +16,27 @@ def cache_class(run):
         return 'unknown'
     return 'reused' if value > 0 else 'no-reuse'
 
+def cache_fraction(run):
+    """Return backend-reported cached prompt fraction only with a valid denominator."""
+    stats=mapping(run.get('backend_stats'))
+    usage=mapping(run.get('usage'))
+    cached=stats.get('cache_n')
+    if cached is not None:
+        processed=stats.get('prompt_n')
+        if not finite_number(processed) or not finite_number(cached): return None
+        total=processed+cached
+    else:
+        cached=mapping(usage.get('prompt_tokens_details')).get('cached_tokens')
+        total=usage.get('prompt_tokens')
+    if not finite_number(cached) or not finite_number(total,True) or cached>total: return None
+    return cached/total
+
+def interaction_cache_fractions(run):
+    turns=run.get('turn_metrics')
+    if turns is None: return [cache_fraction(run)]
+    if not isinstance(turns,list) or not turns or any(not isinstance(t,dict) for t in turns) or len(turns)!=run.get('interaction_turns'): return [None]
+    return [cache_fraction(t) for t in turns]
+
 def interaction_cache_classes(run):
     turns=run.get('turn_metrics')
     if turns is None: return [cache_class(run)]
@@ -115,12 +136,13 @@ def leaderboard_data(jobs,runs):
             cache_classes=[cache_class(r) for r in rs]
             identity_ok=all(identity_complete(r) for r in rs)
             cache_turns=[interaction_cache_classes(r) for r in rs]
+            cache_fractions=[interaction_cache_fractions(r) for r in rs]
             cache_ok=all(c!='unknown' for turns in cache_turns for c in turns)
             suite_ok=builtin_coverage(tasks,job.get('mode'),job.get('trials'))
             qualified=identity_ok and cache_ok and suite_ok and binding_ok
             qualification={'identity_digest':identity_ok,'cache_observed':cache_ok,'builtin_suite_coverage':suite_ok,'task_binding':binding_ok}
             # Strict comparison cohort: actual identical full test coverage, requested settings, effective config, runtime family, hardware and protocol version.
-            cohort=fingerprint({'cases':cases,'settings':settings,'hardware':next(iter(hw)),'runtime':next(iter(runtime)),'backend':rs[0]['runtime']['backend'],'version':rs[0].get('version','0.2.0'),'endpoint':ep,'endpoint_url':rs[0].get('endpoint_url'),'qualification':qualification,'cache_classes':cache_classes,'cache_turns':cache_turns,'protocols':[r.get('protocol') for r in rs]})
+            cohort=fingerprint({'cases':cases,'settings':settings,'hardware':next(iter(hw)),'runtime':next(iter(runtime)),'backend':rs[0]['runtime']['backend'],'version':rs[0].get('version','0.2.0'),'endpoint':ep,'endpoint_url':rs[0].get('endpoint_url'),'qualification':qualification,'cache_classes':cache_classes,'cache_turns':cache_turns,'cache_fractions':cache_fractions,'protocols':[r.get('protocol') for r in rs]})
             def metrics(items):
                 scores=[r['score'] for r in items if r.get('score') is not None]
                 eligible=[r for r in items if r.get('category') not in ('tool_execution','agent_text')]; speeds=[r['generation_tps'] for r in eligible if finite_number(r.get('generation_tps'),True)]; latencies=[r['ttft_s'] for r in eligible if finite_number(r.get('ttft_s'))]
@@ -132,10 +154,10 @@ def leaderboard_data(jobs,runs):
                 repeat_ranges=[max(v)-min(v) for v in by_case.values() if len(v)>1]
                 tool_times=[r.get('total_s') for r in items if r.get('category')=='tool_execution' and r.get('score')==1 and finite_number(r.get('interaction_turns')) and r['interaction_turns']>=2]
                 agent_times=[r.get('total_s') for r in items if r.get('category')=='agent_text' and r.get('score')==1 and finite_number(r.get('interaction_turns')) and r['interaction_turns']>=2]
-                return {**efficiency_metrics(items),'unique_scored_cases':len(case_means),'case_macro_accuracy':statistics.mean(case_means) if case_means else None,'repeated_cases':len(repeat_ranges),'mean_repeat_score_range':statistics.mean(repeat_ranges) if repeat_ranges else None,'generation_tps_iqr':statistics.quantiles(speeds,n=4,method='inclusive')[2]-statistics.quantiles(speeds,n=4,method='inclusive')[0] if len(speeds)>=4 and len(speeds)==len(eligible) else None,'agent_interaction_median_s':statistics.median(agent_times) if agent_times and all(finite_number(t) for t in agent_times) else None,'tool_interaction_median_s':statistics.median(tool_times) if tool_times and all(finite_number(t) for t in tool_times) else None,'accuracy':sum(scores)/len(scores) if scores else None,'scored':len(scores),'generation_tps':statistics.median(speeds) if eligible and len(speeds)==len(eligible) else None,'speed_samples':len(speeds),'speed_eligible':len(eligible),'ttft_s':statistics.median(latencies) if eligible and len(latencies)==len(eligible) else None,'runs':len(items)}
+                return {**efficiency_metrics(items),'unique_scored_cases':len(case_means),'case_macro_accuracy':statistics.mean(case_means) if case_means else None,'repeated_cases':len(repeat_ranges),'mean_repeat_score_range':statistics.mean(repeat_ranges) if repeat_ranges else None,'generation_tps_iqr':statistics.quantiles(speeds,n=4,method='inclusive')[2]-statistics.quantiles(speeds,n=4,method='inclusive')[0] if len(speeds)>=4 and len(speeds)==len(eligible) else None,'agent_interaction_median_s':statistics.median(agent_times) if agent_times and all(finite_number(t) for t in agent_times) else None,'tool_interaction_median_s':statistics.median(tool_times) if tool_times and all(finite_number(t) for t in tool_times) else None,'accuracy':sum(scores)/len(scores) if scores else None,'scored':len(scores),'generation_tps':statistics.median(speeds) if eligible and len(speeds)==len(eligible) else None,'speed_samples':len(speeds),'speed_eligible':len(eligible),'ttft_s':statistics.median(latencies) if eligible and len(latencies)==len(eligible) else None,'observed_visible_chars_per_wall_s':statistics.median([r['observed_visible_chars_per_wall_s'] for r in eligible]) if eligible and all(finite_number(r.get('observed_visible_chars_per_wall_s')) for r in eligible) else None,'runs':len(items)}
             categories={c:metrics([r for r in rs if r['category']==c]) for c in sorted({r['category'] for r in rs})}
             optimization_cohort=fingerprint({'cases':cases,'sampling':{k:v for k,v in settings.items() if k not in CONTROLS},'hardware':next(iter(hw)),'backend':rs[0]['runtime']['backend'],'endpoint':ep,'endpoint_url':rs[0].get('endpoint_url'),'model':model,'version':rs[0].get('version','0.2.0'),'identity':next(iter(identities)),'cache_classes':cache_classes,'cache_turns':cache_turns,'qualification':qualification,'protocols':[r.get('protocol') for r in rs]})
-            output.append(dict(qualification=qualification,ranking_eligible=qualified,suite_mode=job.get('mode','legacy'),optimization_cohort=optimization_cohort,model=model,endpoint=ep,config=config,hardware=next(iter(hw)),cohort=cohort,job=job['id'],settings=settings,**metrics(rs),categories=categories,verification='verified' if qualified else 'observational',runtime=rs[0]['runtime']['applied'],cache_classes=cache_classes,cache_turns=cache_turns,model_revision_evidence=rs[0].get('model_revision_evidence',{})))
+            output.append(dict(qualification=qualification,ranking_eligible=qualified,suite_mode=job.get('mode','legacy'),optimization_cohort=optimization_cohort,model=model,endpoint=ep,config=config,hardware=next(iter(hw)),cohort=cohort,job=job['id'],settings=settings,**metrics(rs),categories=categories,verification='verified' if qualified else 'observational',runtime=rs[0]['runtime']['applied'],cache_classes=cache_classes,cache_turns=cache_turns,cache_fractions=cache_fractions,model_revision_evidence=rs[0].get('model_revision_evidence',{})))
     return sorted(output,key=lambda r:(r['cohort'],-(r['accuracy'] if r['accuracy'] is not None else -1)))
 def csv_runs(runs):
     fields=['id','job','model','endpoint','category','difficulty','verification','status','score','ttft_s','generation_tps','prompt_tps','completion_tokens','prompt_tokens','total_s','load_s','prompt','response','expected','scoring','error','settings','runtime','telemetry']; buf=io.StringIO(); w=csv.DictWriter(buf,fieldnames=fields,extrasaction='ignore'); w.writeheader()

@@ -142,8 +142,12 @@ def infer(ep,model,prompt,settings,cancel):
     if not terminal: raise RuntimeError('Incomplete stream')
     if first is None and not tool_calls: raise RuntimeError('No streamed text received')
     if oll and not stats.get('eval_count'): raise RuntimeError('Missing Ollama completion telemetry')
+    visible_text=''.join(parts)
+    # Character throughput is independently observable; token throughput is not
+    # independent when the token count originates from backend telemetry.
+    observed_chars_per_s=len(visible_text)/elapsed if elapsed>0 else None
     gen=stats.get('eval_count',usage.get('completion_tokens')); dur=stats.get('eval_duration'); pp=stats.get('prompt_eval_duration'); pc=stats.get('prompt_eval_count',usage.get('prompt_tokens'))
-    return dict(response=''.join(parts),tool_calls=list(tool_calls.values()),ttft_s=first-start if first is not None else None,total_s=elapsed,generation_tps=gen/(dur/1e9) if gen and dur else stats.get('predicted_per_second',stats.get('tokens_per_second')),prompt_tps=pc/(pp/1e9) if pc and pp else stats.get('prompt_per_second'),load_s=stats['load_duration']/1e9 if 'load_duration' in stats else None,completion_tokens=gen if gen is not None else stats.get('predicted_n',stats.get('total_output_tokens')),prompt_tokens=pc if pc is not None else (stats['prompt_n']+stats.get('cache_n',0) if 'prompt_n' in stats else stats.get('input_tokens')),prompt_processed_tokens=stats.get('prompt_n',stats.get('prompt_eval_count')),reported_model=reported_model,finish_reason=finish,backend_stats=stats,usage=usage,observed_text_span_s=end-first if end is not None else None)
+    return dict(response=visible_text,observed_visible_chars=len(visible_text),observed_visible_chars_per_wall_s=observed_chars_per_s,tool_calls=list(tool_calls.values()),ttft_s=first-start if first is not None else None,total_s=elapsed,generation_tps=gen/(dur/1e9) if gen and dur else stats.get('predicted_per_second',stats.get('tokens_per_second')),prompt_tps=pc/(pp/1e9) if pc and pp else stats.get('prompt_per_second'),load_s=stats['load_duration']/1e9 if 'load_duration' in stats else None,completion_tokens=gen if gen is not None else stats.get('predicted_n',stats.get('total_output_tokens')),prompt_tokens=pc if pc is not None else (stats['prompt_n']+stats.get('cache_n',0) if 'prompt_n' in stats else stats.get('input_tokens')),prompt_processed_tokens=stats.get('prompt_n',stats.get('prompt_eval_count')),reported_model=reported_model,finish_reason=finish,backend_stats=stats,usage=usage,observed_text_span_s=end-first if end is not None else None)
 
 def sample(stop, samples):
     while not stop.is_set():
@@ -185,9 +189,9 @@ def aggregate_tool_turns(turns, wall_s):
             'load_s':total('load_s'),'generation_tps':rate('completion_tokens','generation_tps'),
             'prompt_tps':rate('prompt_processed_tokens','prompt_tps'),
             'prompt_processed_tokens':total('prompt_processed_tokens'),
-            'observed_text_span_s':None,'interaction_turns':len(turns),
+            'observed_text_span_s':None,'observed_visible_chars':total('observed_visible_chars'),'observed_visible_chars_per_wall_s':total('observed_visible_chars')/wall_s if wall_s>0 and total('observed_visible_chars') is not None else None,'interaction_turns':len(turns),
             'telemetry_scope':'complete tool interaction; rates aggregate backend-reported token durations',
-            'turn_metrics':[{k:t.get(k) for k in ('total_s','ttft_s','completion_tokens','prompt_tokens','generation_tps','prompt_tps','finish_reason','reported_model','backend_stats','usage')} for t in turns]}
+            'turn_metrics':[{k:t.get(k) for k in ('total_s','ttft_s','completion_tokens','prompt_tokens','generation_tps','prompt_tps','finish_reason','reported_model','backend_stats','usage','observed_visible_chars','observed_visible_chars_per_wall_s')} for t in turns]}
 
 def tool_turn_complete(turn, settings):
     tokens=turn.get('completion_tokens')

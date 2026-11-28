@@ -135,20 +135,10 @@ def installed(ep):
         put('model',item['id'],item); result.append(item)
     return result
 def discover(q):
-    """Legacy 0.1 helper retained for callers; the web API uses discover_v2."""
-    r=requests.get('https://huggingface.co/api/models',params={'search':q,'filter':'gguf','limit':20,'sort':'downloads','direction':-1},timeout=25); r.raise_for_status(); result=[]
-    for m in r.json():
-        repo=m['id']; url='https://huggingface.co/'+repo
-        try:
-            d=requests.get('https://huggingface.co/api/models/'+repo,params={'blobs':'true'},timeout=15); d.raise_for_status(); d=d.json()
-        except requests.RequestException: continue
-        for f in d.get('siblings',[]):
-            name=f.get('rfilename','')
-            if not name.lower().endswith('.gguf'): continue
-            from urllib.parse import quote
-            item=dict(id='hf:'+repo+'/'+name,name=repo+'/'+name,source='huggingface',size=f.get('size'),parameters=d.get('safetensors',{}).get('total'),architecture=d.get('config',{}).get('model_type'),quantization=filename_quantization(name),license=(d.get('cardData') or {}).get('license'),tags=d.get('tags',[]),url=url,download_url=url+'/resolve/'+quote(d.get('sha','main'),safe='')+'/'+quote(name,safe='/'),verified=now(),installed=False,sharded=bool(__import__('re').search(r'-\d{5}-of-\d{5}',name)))
-            put('model',item['id'],item); result.append(item)
-    return result
+    """Compatibility entry point using the revision-pinned catalog transport."""
+    from .upgrade import discover_v2
+    return discover_v2(q)
+
 TASKS={'conversation','assistant','coding','math','science','creative','tools','agent','context','speed','intelligence'}
 def recommend(m,h,context=4096,kv_mib=512):
     """Legacy 0.1 estimator retained for regression compatibility; API uses upgrade.estimate."""
