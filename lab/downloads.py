@@ -9,10 +9,12 @@ from . import core
 
 LOCK=threading.Lock()
 
-def digest(path):
+def digest(path,cancel=lambda:False):
     h=hashlib.sha256()
     with path.open('rb') as f:
-        for chunk in iter(lambda:f.read(1024*1024),b''): h.update(chunk)
+        for chunk in iter(lambda:f.read(1024*1024),b''):
+            if cancel(): raise InterruptedError('Checksum cancelled; files retained')
+            h.update(chunk)
     return h.hexdigest()
 
 def download_model(model, progress=lambda event: None, cancel=lambda: False):
@@ -41,10 +43,10 @@ def download_model(model, progress=lambda event: None, cancel=lambda: False):
             partial=final.with_suffix('.gguf.part')
             if final.is_symlink() or partial.is_symlink(): raise ValueError('Symbolic link in download destination')
             if final.exists():
-                if final.stat().st_size==item['size'] and digest(final)==item['sha256'].lower(): continue
+                if final.stat().st_size==item['size'] and digest(final,cancel)==item['sha256'].lower(): continue
                 raise ValueError('Existing destination failed verification; will not overwrite')
             offset=partial.stat().st_size if partial.exists() else 0
-            if offset>item['size'] or (offset==item['size'] and digest(partial)!=item['sha256'].lower()):
+            if offset>item['size'] or (offset==item['size'] and digest(partial,cancel)!=item['sha256'].lower()):
                 raise ValueError('Invalid partial file; explicit reset required: '+partial.name)
             pending.append((item,final,partial,offset))
         if shutil.disk_usage(root).free<sum(i['size']-o for i,_,_,o in pending):
@@ -70,7 +72,7 @@ def download_model(model, progress=lambda event: None, cancel=lambda: False):
                             if offset+len(chunk)>item['size']: raise ValueError('Download exceeds expected size')
                             f.write(chunk); offset+=len(chunk)
                             progress({'file':final.name,'received':offset,'size':item['size']})
-            if partial.stat().st_size!=item['size'] or digest(partial)!=item['sha256'].lower():
+            if partial.stat().st_size!=item['size'] or digest(partial,cancel)!=item['sha256'].lower():
                 raise ValueError('Incomplete download or checksum mismatch; partial retained')
             if cancel(): raise InterruptedError('Download cancelled; partial retained')
             partial.rename(final)

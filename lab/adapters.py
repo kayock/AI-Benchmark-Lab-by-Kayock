@@ -41,7 +41,14 @@ def prepare(ep,model,settings):
         m=matches[0]; instances=m.get('loaded_instances',[]); matching=[i for i in instances if all(i.get('config',{}).get(k)==v for k,v in config.items()) and (model==m.get('key') or i.get('id')==model)]
         if not matching:
             data=post(base,'/api/v1/models/load',{'model':m['key'],**config,'echo_load_config':True}); instance=data.get('instance_id') or data.get('model_instance_id'); evidence['created_instance']=instance; evidence['load_s']=data.get('load_time_seconds'); evidence['load_request_s']=time.perf_counter()-start
-            inventory=fetch(base,'/api/v1/models'); matching=[i for m in inventory.get('models',[]) for i in m.get('loaded_instances',[]) if i.get('id')==instance and all(i.get('config',{}).get(k)==v for k,v in config.items())]
+            try:
+                if not instance: raise ValueError('LM Studio load did not return an instance ID')
+                inventory=fetch(base,'/api/v1/models'); matching=[i for m in inventory.get('models',[]) for i in m.get('loaded_instances',[]) if i.get('id')==instance and all(i.get('config',{}).get(k)==v for k,v in config.items())]
+                if not matching: raise ValueError('LM Studio did not verify requested runtime configuration')
+            except Exception:
+                if instance and not any(i.get('id')==instance for i in instances):
+                    unload_owned_lm_instance(ep,instance,{instance})
+                raise
         if not matching: raise ValueError('LM Studio did not verify requested runtime configuration')
         evidence.update(verified=True,applied=matching[0].get('config',{}),model=matching[0]['id'],model_key=m['key'],variant=m.get('selected_variant'),model_size=m.get('size_bytes'))
     elif backend=='llamacpp':

@@ -20,7 +20,11 @@ async def lifespan(app):
         stop_worker=threading.Event(); worker=threading.Thread(target=run_queue,args=(stop_worker,),daemon=True); worker.start()
         try: yield
         finally:
-            stop_worker.set(); WAKE.set(); worker.join(timeout=2)
+            stop_worker.set(); WAKE.set()
+            DOWNLOAD_CANCEL.set()
+            worker.join()
+            with DOWNLOAD_GUARD: download_worker=DOWNLOAD_THREAD
+            if download_worker is not None: download_worker.join()
             recover_jobs()
 app=FastAPI(title='AI Benchmark Lab',version='0.2.2',lifespan=lifespan)
 @app.middleware('http')
@@ -186,9 +190,11 @@ def delete(id:str,body:dict):
 DOWNLOAD_GUARD=threading.Lock()
 DOWNLOAD_STATE={}
 DOWNLOAD_CANCEL=threading.Event()
+DOWNLOAD_THREAD=None
 
 @app.post('/api/downloads/start')
 def start_download(body:dict):
+    global DOWNLOAD_THREAD
     from .downloads import download_model
     model_id=body.get('id')
     if body.get('confirm') is not True or not isinstance(model_id,str):
@@ -213,7 +219,8 @@ def start_download(body:dict):
             except Exception as exc:
                 update={'status':'error','error':str(exc)}
             with DOWNLOAD_GUARD: DOWNLOAD_STATE.update(update)
-        threading.Thread(target=work,daemon=True).start()
+        DOWNLOAD_THREAD=threading.Thread(target=work,daemon=True)
+        DOWNLOAD_THREAD.start()
         return dict(DOWNLOAD_STATE)
 
 @app.get('/api/downloads/status')

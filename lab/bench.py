@@ -64,7 +64,9 @@ def infer(ep,model,prompt,settings,cancel):
             d=json.loads(line)
             if d.get('error'): raise RuntimeError(str(d['error']))
             telemetry(d,stats)
-            if d.get('model'): reported_model=d['model']
+            if d.get('model'):
+                if reported_model is not None and reported_model!=d['model']: raise ValueError('Model identity changed during streaming')
+                reported_model=d['model']
             if d.get('done'): terminal=True
             if oll:
                 token=d.get('message',{}).get('content',''); stats.update({k:v for k,v in d.items() if k.endswith('_duration') or k.endswith('_count')}); finish=d.get('done_reason',finish)
@@ -285,7 +287,7 @@ def run_queue(stop_worker=None):
                     finally:
                         stop.set()
                         if th: th.join(timeout=9)
-                    record['telemetry']=summarize(samples)
+                    record['telemetry']=summarize(samples) if ep and urlparse(ep['url']).hostname in ('localhost','127.0.0.1','::1') else {'scope':'remote backend; local hardware telemetry not attributed'}
                     with LOCK:
                         if cancelled():
                             record.update(id=rid+':attempt:'+str(uuid.uuid4()),status='interrupted',verification='incomplete',score=None); put('attempt',record['id'],record); break
