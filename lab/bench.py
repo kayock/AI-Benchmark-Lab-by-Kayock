@@ -24,6 +24,11 @@ def same_json(a,b):
 
 def score(case,answer):
     cat,prompt,expected=case
+    if cat=='coding_execution':
+        from .code_eval import grade
+        if not isinstance(expected,str) or not expected.startswith('expression:'): return 0,'Unknown coding task'
+        try: return grade(expected.removeprefix('expression:'),answer)
+        except ValueError: return 0,'Unknown coding task'
     if expected is None: return None,'Subjective; no automatic score assigned.'
     if cat in ('json','tools') or expected.startswith(('[','{')):
         try: ok=same_json(strict_json(answer),strict_json(expected))
