@@ -178,7 +178,7 @@ def discover_v2(q):
         conf=None
         try:
             d=hf_json('https://huggingface.co/api/models/'+repo,{'blobs':'true'},timeout=15)
-        except (requests.RequestException,ValueError): continue
+        except (requests.RequestException,ValueError,TimeoutError): continue
         if not isinstance(d,dict) or not isinstance(d.get('siblings'),list) or any(not isinstance(x,dict) or not isinstance(x.get('rfilename'),str) for x in d['siblings']): continue
         revision=d.get('sha')
         if not isinstance(revision,str) or not re.fullmatch(r'[a-fA-F0-9]{40}',revision): continue
@@ -186,7 +186,7 @@ def discover_v2(q):
             try:
                 c=hf_json(f'https://huggingface.co/{repo}/resolve/{revision}/config.json',timeout=15)
                 if isinstance(c,dict): conf=c
-            except (requests.RequestException,ValueError): pass
+            except (requests.RequestException,ValueError,TimeoutError): pass
         for item in group_shards(repo,d,conf): result.append(save_catalog(item))
     return result
 

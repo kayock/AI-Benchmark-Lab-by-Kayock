@@ -124,7 +124,8 @@ def reconcile_inventory(ep,result):
     return result
 def fetch(ep,path):
     from .network import backend_request,bounded_json
-    with backend_request(ep,'GET',endpoint_url(ep['url'],path),headers=headers(ep),timeout=20,stream=True) as r: return bounded_json(r)
+    deadline=time.monotonic()+20
+    with backend_request(ep,'GET',endpoint_url(ep['url'],path),headers=headers(ep),timeout=20,stream=True) as r: return bounded_json(r,deadline=deadline)
 def installed(ep):
     oll=ep['type']=='ollama'; raw=fetch(ep,'/api/tags' if oll else '/models'); result=[]
     for m in raw.get('models' if oll else 'data',[]):

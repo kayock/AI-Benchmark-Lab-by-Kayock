@@ -308,7 +308,7 @@ def delete(id:str,body:dict):
         require_idle_backend()
         BACKEND_OPERATION.set()
     try:
-        with backend_request(ep,'DELETE',endpoint_url(ep['url'],'/api/delete'),headers=headers(ep),json={'model':body['model']},timeout=30): pass
+        with backend_request(ep,'DELETE',endpoint_url(ep['url'],'/api/delete'),headers=headers(ep),json={'model':body['model']},timeout=30,stream=True): pass
         key=id+':'+body['model']; m=get('model',key)
         if m: put('model',key,{**m,'installed':False,'inventory_missing':now()})
         return {'deleted':True}

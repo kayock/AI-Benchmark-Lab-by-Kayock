@@ -1,5 +1,6 @@
 """Backend transport: reject redirects; owned loopback bypasses proxies."""
 import requests
+import time
 from contextlib import contextmanager
 from urllib.parse import urlsplit
 
@@ -58,16 +59,21 @@ def bounded_lines(response,cancel=lambda:False,deadline=None,max_line=2_100_000)
 
 MAX_JSON_BYTES=8*1024*1024
 
-def bounded_json(response,limit=MAX_JSON_BYTES):
+def bounded_json(response,limit=MAX_JSON_BYTES,deadline=None):
     """Read at most the allowed decompressed bytes and reject ambiguous JSON."""
     import json,math
     # Legacy lightweight test doubles do not implement the requests body interface.
     if not isinstance(response,requests.Response):
         return response.json()
+    def checkpoint():
+        if deadline is not None and time.monotonic()>deadline: raise TimeoutError('Metadata response deadline exceeded')
+    checkpoint()
     data=bytearray()
     for chunk in response.iter_content(8192):
+        checkpoint()
         if len(data)+len(chunk)>limit: raise ValueError('JSON response exceeds size limit')
         data.extend(chunk)
+    checkpoint()
     def pairs(items):
         result={}
         for key,value in items:
@@ -88,6 +94,10 @@ def hf_json(url,params=None,timeout=25):
     from .downloads import open_download
     from urllib.parse import urlencode
     if params: url+='?'+urlencode(params)
-    with open_download(url,{'Accept':'application/json'},lambda:False,timeout=timeout) as response:
+    deadline=time.monotonic()+timeout
+    def checkpoint():
+        if time.monotonic()>deadline: raise TimeoutError('Metadata redirect deadline exceeded')
+        return False
+    with open_download(url,{'Accept':'application/json'},checkpoint,timeout=timeout) as response:
         check(response)
-        return bounded_json(response)
+        return bounded_json(response,deadline=deadline)
