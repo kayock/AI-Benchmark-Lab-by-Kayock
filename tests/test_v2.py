@@ -262,14 +262,22 @@ def test_ollama_preflight_load_readback():
 
 
 def test_discovery_metadata_http_fixture():
+    import io,json,requests
     from lab.upgrade import discover_v2
-    class Response:
-        def __init__(self,data): self.data=data
-        def raise_for_status(self): pass
-        def json(self): return self.data
-    details={'sha':'abcd','siblings':[{'rfilename':'model-Q4_K_M.gguf','size':2345},{'rfilename':'config.json','size':12}], 'cardData':{'license':'mit'},'tags':['code']}
-    with patch('lab.upgrade.requests.get',side_effect=[Response([{'id':'org/model'}]),Response(details),Response(CONF)]):
-        found=discover_v2('model'); assert len(found)==1 and found[0]['architecture_config']==CONF and found[0]['license']=='mit'; assert core.get('model',found[0]['id'])==found[0]
+    def response(data):
+        r=requests.Response()
+        r.status_code=200
+        r.raw=io.BytesIO(json.dumps(data).encode('utf-8'))
+        return r
+    revision='a'*40
+    details={'sha':revision,'siblings':[{'rfilename':'model-Q4_K_M.gguf','size':2345},{'rfilename':'config.json','size':12}], 'cardData':{'license':'mit'},'tags':['code']}
+    with patch('lab.core.requests.get',side_effect=[response([{'id':'org/model'}]),response(details),response(CONF)]) as get:
+        found=discover_v2('model')
+        assert len(found)==1 and found[0]['architecture_config']==CONF and found[0]['license']=='mit'
+        assert core.get('model',found[0]['id'])==found[0]
+        assert found[0]['revision']==revision
+        assert all(call.kwargs['stream'] is True and call.kwargs['allow_redirects'] is False for call in get.call_args_list)
+        assert get.call_args_list[2].args[0].endswith('/resolve/'+revision+'/config.json')
 
 
 def test_llama_router_load_readback():
