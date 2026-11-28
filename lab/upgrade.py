@@ -80,7 +80,7 @@ def estimate(m,h,context=4096,precision='f16',placement='gpu',fallback=None):
 def ranked_recommendations(models,h,runs,task,context,precision,placement,fallback,jobs=None):
     from .rankings import leaderboard_data
     groups=leaderboard_data(jobs or [],runs) if jobs else []
-    candidates=[g for g in groups if g.get('hardware')==hardware_key(h) and g.get('scored',0)>=5 and g['settings'].get('context',4096)==context and g['settings'].get('kv_precision','f16')==precision and g['settings'].get('kv_placement','gpu' if g['settings'].get('offload_kv_cache_to_gpu',True) else 'cpu')==placement]
+    candidates=[g for g in groups if g.get('ranking_eligible') and g.get('hardware')==hardware_key(h) and g.get('scored',0)>=5 and g['settings'].get('context',4096)==context and g['settings'].get('kv_precision','f16')==precision and g['settings'].get('kv_placement','gpu' if g['settings'].get('offload_kv_cache_to_gpu',True) else 'cpu')==placement]
     # Select one common comparison cohort by coverage, not by winning score.
     from collections import defaultdict
     cohorts=defaultdict(list)
@@ -97,8 +97,8 @@ def ranked_recommendations(models,h,runs,task,context,precision,placement,fallba
         # A missing strong model digest is not proof of identity.
         group=eligible[0] if eligible else None
         selected=[v for k,v in group['categories'].items() if not cats or k in cats] if group else []
-        count=sum(v['scored'] for v in selected)
-        acc=sum(v['accuracy']*v['scored'] for v in selected if v['accuracy'] is not None)/count if count>=5 else None
+        count=sum(v['unique_scored_cases'] for v in selected)
+        acc=sum(v['case_macro_accuracy']*v['unique_scored_cases'] for v in selected if v['case_macro_accuracy'] is not None)/count if count>=5 else None
         speed=group['generation_tps'] if group and group['speed_samples']>=5 else None
         evidence.append(f'{count} comparable scored cases; accuracy {acc}' if count else 'No comparable digest-verified local evidence')
         if speed is not None: evidence.append(f'Median reported generation speed: {speed:.2f} tok/s')
