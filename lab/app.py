@@ -148,6 +148,11 @@ def _queue(body:dict):
     tasks=[]
     for t in targets:
         if not isinstance(t,dict) or not isinstance(t.get('endpoint'),str) or not get('endpoint',t.get('endpoint')) or not isinstance(t.get('model'),str) or not t['model'] or not isinstance(t.get('settings',{}),dict): raise HTTPException(400,'Unknown target')
+        ep=get('endpoint',t['endpoint'])
+        if ep.get('managed'):
+            from .managed import require_owned
+            try: require_owned(ep)
+            except ValueError as exc: raise HTTPException(409,str(exc))
         for trial in range(trials*(3 if mode=='extended' else 1)):
             for case in suite: tasks.append(dict(endpoint=t['endpoint'],model=t['model'],case=case,settings=validate_settings({**settings,**t.get('settings',{})}),trial=trial,endpoint_fingerprint=fingerprint(get('endpoint',t['endpoint']))))
     if len(tasks)>20000: raise HTTPException(400,'Queue too large')
@@ -184,9 +189,12 @@ def jobs(summary:bool=False):
 
 @app.post('/api/jobs/{id}/{action}')
 def control(id:str,action:str):
-    try: return transition(id,action)
-    except KeyError: raise HTTPException(404,'Job not found')
-    except ValueError: raise HTTPException(409,'Invalid transition')
+    with LOCK:
+        if action=='resume' and not EXPERIMENT_DONE.is_set():
+            raise HTTPException(409,'Managed experiment in progress')
+        try: return transition(id,action)
+        except KeyError: raise HTTPException(404,'Job not found')
+        except ValueError: raise HTTPException(409,'Invalid transition')
 @app.get('/api/runs')
 def runs(): return rows('run')+rows('attempt')
 

@@ -174,3 +174,27 @@ def test_experiment_blocks_queue_and_can_cancel(tmp_path,monkeypatch):
         finally:
             module.EXPERIMENT_DONE.set()
             module.EXPERIMENT_CANCEL.clear()
+
+
+def test_experiment_blocks_resume(tmp_path,monkeypatch):
+    import importlib
+    module=importlib.import_module('lab.app')
+    monkeypatch.setattr(core,'ROOT',tmp_path)
+    monkeypatch.setattr(core,'DB',tmp_path/'lab.sqlite3')
+    with TestClient(app,base_url='http://127.0.0.1') as c:
+        core.put('job','paused',{'id':'paused','status':'paused','tasks':[]})
+        module.EXPERIMENT_DONE.clear()
+        try:
+            assert c.post('/api/jobs/paused/resume',json={}).status_code==409
+            assert core.get('job','paused')['status']=='paused'
+        finally:
+            module.EXPERIMENT_DONE.set()
+
+def test_queue_rejects_stale_managed_target(tmp_path,monkeypatch):
+    monkeypatch.setattr(core,'ROOT',tmp_path)
+    monkeypatch.setattr(core,'DB',tmp_path/'lab.sqlite3')
+    with TestClient(app,base_url='http://127.0.0.1') as c:
+        core.put('endpoint',managed.ENDPOINT,{'id':managed.ENDPOINT,'type':'openai','backend':'llamacpp','url':'http://127.0.0.1:18081/v1','managed':True,'generation':'stale'})
+        response=c.post('/api/jobs',json={'targets':[{'endpoint':managed.ENDPOINT,'model':'fixture'}]})
+        assert response.status_code==409
+        assert not core.rows('job')

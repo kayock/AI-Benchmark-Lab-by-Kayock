@@ -49,3 +49,50 @@ def test_dashboard_navigation_and_queue_form(dashboard):
         expect(page.get_by_role('button',name='Run fresh/resident experiment')).to_be_visible()
         assert not errors
         browser.close()
+
+
+def test_model_preflight_and_context_selection(dashboard):
+    # Intercept only external backend inspection; the application and other
+    # API requests are real. No installed model or paid endpoint is needed.
+    with sync_playwright() as p:
+        browser=p.chromium.launch()
+        page=browser.new_page()
+        errors=[]
+        page.on('pageerror',lambda error:errors.append(str(error)))
+        page.route('**/api/preflight/*',lambda route:route.fulfill(json={'models':[{'id':'exact-model:fixture','context':16384,'state':'loaded'}],'note':'Fixture backend inspection'}))
+        page.goto(dashboard)
+        page.get_by_role('button',name='Benchmark',exact=True).click()
+        expect(page.locator('#targetEp option').first).to_be_attached()
+        page.get_by_role('button',name='Find exact model IDs').click()
+        expect(page.locator('#liveModel option')).to_have_count(2)
+        page.locator('#liveModel').select_option('0')
+        expect(page.locator('#targetModel')).to_have_value('exact-model:fixture')
+        import json
+        assert json.loads(page.locator('#settings').input_value())['context']==16384
+        page.get_by_role('button',name='Add target',exact=True).click()
+        expect(page.locator('#targets')).to_contain_text('exact-model:fixture')
+        assert not errors
+        browser.close()
+
+def test_history_pagination_and_detail(dashboard):
+    with sync_playwright() as p:
+        browser=p.chromium.launch()
+        page=browser.new_page()
+        def history(route):
+            offset=50 if 'offset=50' in route.request.url else 0
+            items=[{'id':str(i),'kind':'run','model':'fixture-'+str(i),'category':'math','status':'success','score':1} for i in range(offset,min(51,offset+50))]
+            route.fulfill(json={'items':items,'total':51,'offset':offset,'limit':50})
+        page.route('**/api/runs/page?*',history)
+        page.route('**/api/runs/detail/run/*',lambda route:route.fulfill(json={'response':'fixture detail'}))
+        page.goto(dashboard)
+        page.get_by_role('button',name='Results',exact=True).click()
+        expect(page.locator('#historyPage')).to_contain_text('1–50 / 51')
+        page.get_by_role('button',name='Details',exact=True).first.click()
+        expect(page.locator('#detail')).to_contain_text('fixture detail')
+        page.get_by_role('button',name='Next',exact=True).click()
+        expect(page.locator('#historyPage')).to_contain_text('51–51 / 51')
+        expect(page.locator('#detail')).to_be_empty()
+        expect(page.locator('#runs')).to_contain_text('fixture-50')
+        page.get_by_role('button',name='Previous',exact=True).click()
+        expect(page.locator('#historyPage')).to_contain_text('1–50 / 51')
+        browser.close()
