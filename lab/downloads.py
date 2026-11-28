@@ -58,12 +58,12 @@ def allowed_download_url(url):
                  or host=='hf.co' or host.endswith('.hf.co')
                  or host=='huggingfaceusercontent.com' or host.endswith('.huggingfaceusercontent.com')))
 
-def open_download(url,headers,cancel):
+def open_download(url,headers,cancel,timeout=(10,60)):
     # Validate every destination before contacting it, not after following redirects.
     for _ in range(8):
         if cancel(): raise InterruptedError('Download cancelled; partial retained')
         if not allowed_download_url(url): raise ValueError('Untrusted download redirect')
-        response=core.requests.get(url,headers=headers,stream=True,timeout=(10,60),allow_redirects=False)
+        response=core.requests.get(url,headers=headers,stream=True,timeout=timeout,allow_redirects=False)
         if response.status_code not in (301,302,303,307,308):
             return response
         try:

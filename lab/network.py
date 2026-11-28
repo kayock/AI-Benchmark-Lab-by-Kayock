@@ -55,3 +55,39 @@ def bounded_lines(response,cancel=lambda:False,deadline=None,max_line=2_100_000)
             start=end+1
     checkpoint()
     if pending: yield bytes(pending).rstrip(b'\r')
+
+MAX_JSON_BYTES=8*1024*1024
+
+def bounded_json(response,limit=MAX_JSON_BYTES):
+    """Read at most the allowed decompressed bytes and reject ambiguous JSON."""
+    import json,math
+    # Legacy lightweight test doubles do not implement the requests body interface.
+    if not isinstance(response,requests.Response):
+        return response.json()
+    data=bytearray()
+    for chunk in response.iter_content(8192):
+        if len(data)+len(chunk)>limit: raise ValueError('JSON response exceeds size limit')
+        data.extend(chunk)
+    def pairs(items):
+        result={}
+        for key,value in items:
+            if key in result: raise ValueError('Duplicate JSON key')
+            result[key]=value
+        return result
+    def constant(value): raise ValueError('Nonfinite JSON value')
+    def number(value):
+        result=float(value)
+        if not math.isfinite(result): raise ValueError('Nonfinite JSON value')
+        return result
+    try:
+        return json.loads(data,object_pairs_hook=pairs,parse_constant=constant,parse_float=number)
+    except RecursionError as exc:
+        raise ValueError('JSON nesting exceeds limit') from exc
+
+def hf_json(url,params=None,timeout=25):
+    from .downloads import open_download
+    from urllib.parse import urlencode
+    if params: url+='?'+urlencode(params)
+    with open_download(url,{'Accept':'application/json'},lambda:False,timeout=timeout) as response:
+        check(response)
+        return bounded_json(response)

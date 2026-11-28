@@ -235,14 +235,17 @@ def start(model,context,gpu_layers,port,cancel=lambda:False):
                     with core.requests.Session() as session:
                         session.trust_env=False
                         base=f'http://127.0.0.1:{port}'
-                        r=session.get(base+'/health',timeout=2,allow_redirects=False)
-                        if r.status_code==200:
-                            models=session.get(base+'/v1/models',timeout=2,allow_redirects=False)
-                            if models.status_code==200:
-                                ids=[m['id'] for m in models.json().get('data',[]) if m.get('id')]
-                                props=session.get(base+'/props',timeout=2,allow_redirects=False)
-                                if props.status_code==200 and len(ids)==1:
-                                    data=props.json()
+                        from .network import bounded_json
+                        with session.get(base+'/health',timeout=2,allow_redirects=False,stream=True) as r:
+                            healthy=r.status_code==200
+                        if healthy:
+                            with session.get(base+'/v1/models',timeout=2,allow_redirects=False,stream=True) as models:
+                                inventory=bounded_json(models) if models.status_code==200 else {}
+                            if inventory:
+                                ids=[m['id'] for m in inventory.get('data',[]) if m.get('id')]
+                                with session.get(base+'/props',timeout=2,allow_redirects=False,stream=True) as props:
+                                    data=bounded_json(props) if props.status_code==200 else None
+                                if data is not None and len(ids)==1:
                                     actual=(data.get('default_generation_settings') or {}).get('n_ctx',data.get('n_ctx'))
                                     reported=data.get('model_path')
                                     if actual!=context or not reported or Path(reported).resolve()!=path:

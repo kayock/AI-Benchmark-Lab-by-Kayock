@@ -129,15 +129,24 @@ def group_shards(repo,detail,config=None):
     return result
 
 def discover_v2(q):
-    r=requests.get('https://huggingface.co/api/models',params={'search':q,'filter':'gguf','limit':20,'sort':'downloads','direction':-1},timeout=25); r.raise_for_status(); result=[]
-    for m in r.json():
-        repo=m['id']; conf=None
+    from .network import hf_json
+    listing=hf_json('https://huggingface.co/api/models',{'search':q,'filter':'gguf','limit':20,'sort':'downloads','direction':-1},timeout=25)
+    if not isinstance(listing,list): raise ValueError('Invalid Hugging Face model listing')
+    result=[]
+    for m in listing[:20]:
+        repo=m.get('id') if isinstance(m,dict) else None
+        if not isinstance(repo,str) or not re.fullmatch(r'[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?',repo) or any(part in ('.','..') for part in repo.split('/')): continue
+        conf=None
         try:
-            d=requests.get('https://huggingface.co/api/models/'+repo,params={'blobs':'true'},timeout=15); d.raise_for_status(); d=d.json()
+            d=hf_json('https://huggingface.co/api/models/'+repo,{'blobs':'true'},timeout=15)
         except (requests.RequestException,ValueError): continue
-        if d.get('sha') and any(x.get('rfilename')=='config.json' for x in d.get('siblings',[])):
+        if not isinstance(d,dict) or not isinstance(d.get('siblings'),list) or any(not isinstance(x,dict) or not isinstance(x.get('rfilename'),str) for x in d['siblings']): continue
+        revision=d.get('sha')
+        if not isinstance(revision,str) or not re.fullmatch(r'[a-fA-F0-9]{40}',revision): continue
+        if any(x.get('rfilename')=='config.json' for x in d['siblings']):
             try:
-                c=requests.get(f'https://huggingface.co/{repo}/resolve/{d["sha"]}/config.json',timeout=15); c.raise_for_status(); conf=c.json()
+                c=hf_json(f'https://huggingface.co/{repo}/resolve/{revision}/config.json',timeout=15)
+                if isinstance(c,dict): conf=c
             except (requests.RequestException,ValueError): pass
         for item in group_shards(repo,d,conf): put('model',item['id'],item); result.append(item)
     return result

@@ -8,8 +8,8 @@ def kind(ep):
 def root(ep):
     return {**ep,'url':ep['url'].rstrip('/').removesuffix('/v1')}
 def post(ep,path,payload):
-    from .network import backend_request, bounded_lines
-    with backend_request(ep,'POST',endpoint_url(ep['url'],path),headers=headers(ep),json=payload,timeout=180) as r: return r.json()
+    from .network import backend_request,bounded_json
+    with backend_request(ep,'POST',endpoint_url(ep['url'],path),headers=headers(ep),json=payload,timeout=180,stream=True) as r: return bounded_json(r)
 CONTROLS={'context','num_gpu','num_thread','num_batch','flash_attention','kv_placement','kv_precision','tensor_split','gpu_offload','eval_batch_size','offload_kv_cache_to_gpu'}
 def unload_owned_lm_instance(ep, instance, owned, model_key=None):
     """Only unload instances explicitly loaded by this benchmark worker."""
