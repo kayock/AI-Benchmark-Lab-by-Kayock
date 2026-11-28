@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.1 — audit-hardened engineering preview
+
+- Reject backend redirects; bypass environment proxies for managed loopback; verify listener ownership repeatedly and protect managed logs from linked destinations.
+- Apply trusted redirect handling to GGUF prefix inspection.
+- Coordinate destructive model operations, endpoint edits, queue submission and residency experiments.
+- Enforce bounded tool calls, exact reported model identity, finite JSON and stream termination.
+- Recover verified interrupted hardlink publication and detect stale launcher identities.
+- Separate qualified built-in benchmark rankings from observational comparisons; require digest and known cache evidence, report agent latency and use unique-case accuracy for recommendations.
+- Add targeted regressions. Live backend, physical hardware, exhaustive historical test parity and comprehensive security qualification remain outstanding.
+
 ## 0.8.0 — unified engineering preview
 
 - Preserves the independently improved GitHub implementation while integrating selected historical 0.7.0 capabilities.

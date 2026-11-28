@@ -1,13 +1,13 @@
-# AI Benchmark Lab 0.8.0 — qualification report
+# AI Benchmark Lab 0.8.1 — qualification report
 
 **Engineering preview; not fully hardware-qualified.** GitHub main is authoritative. The version number distinguishes this integrated development release from historical archive 0.7.0. Historical feature adaptations are not a byte-for-byte merge.
 
 ## Confirmed preceding baseline
 
-Commit e4b50240ba4dba5f730320d92e524570b961e2ef
-https://github.com/kayock/AI-Benchmark-Lab-by-Kayock/actions/runs/46188267579
+Published 0.8.0 commit 801d0b6189c28865b566ec9404027c96696b886e
+https://github.com/kayock/AI-Benchmark-Lab-by-Kayock/actions/runs/46188568038
 
-- All ten CI jobs successful: four Python regression matrix jobs (Windows and Ubuntu, 3.10/3.12), four installed startup/shutdown matrix jobs, Chromium, and source package installation.
+- All eleven CI jobs successful: four Python regression matrix jobs (Windows and Ubuntu, 3.10/3.12), four installed startup/shutdown matrix jobs, Chromium, source package installation, and release publication.
 - 169 backend tests passed on each Linux Python version, with one warning; three Chromium tests passed.
 - Committed-source package contained 58 files, including source manifest, and passed integrity, installation, startup and cooperative shutdown checks.
 - These are results for the named preceding commit; consult the release commit's own CI run for release qualification.
@@ -30,3 +30,7 @@ https://github.com/kayock/AI-Benchmark-Lab-by-Kayock/actions/runs/46188267579
 ## Release integrity
 
 The package job creates the ZIP from committed blobs, verifies archive CRC and per-file SHA-256 values, and installs and runs the extracted source. The publish job requires every preceding CI job to succeed and publishes the same tested artifact. Release publication is a prerelease, not a production certification. No user machine or inference service is changed by publishing this source release.
+
+## 0.8.1 audit remediation
+
+The first two hardening commits passed all eleven workflow jobs: 2db926e (run 46189259217) and 0c3c4e9 (run 46189317520). The ranking hardening and final release commit have separate CI runs. The release job is gated on all test/install/package jobs. Observational results are not qualified rankings. Remaining limitations include uncontrolled external runtime clients and filesystem races, incomplete remote metadata validation, incomplete historical record coverage, and real runtime/hardware testing. No claim of exhaustive security or production qualification is made.

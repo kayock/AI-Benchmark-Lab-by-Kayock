@@ -260,19 +260,20 @@ def version(): return {'version':VERSION}
 def pull(id:str,body:dict):
     from .network import backend_request
     from fastapi.responses import StreamingResponse
-    from starlette.background import BackgroundTask
     with LOCK:
         ep=get('endpoint',id)
         if not ep or ep['type']!='ollama' or body.get('confirm') is not True or not isinstance(body.get('model'),str) or not body['model']:
             raise HTTPException(400,'Confirmed Ollama model required')
         require_idle_backend()
         BACKEND_OPERATION.set()
+    class ReservedStream(StreamingResponse):
+        async def __call__(self,scope,receive,send):
+            try: await super().__call__(scope,receive,send)
+            finally: BACKEND_OPERATION.clear()
     def stream():
-        try:
-            with backend_request(ep,'POST',endpoint_url(ep['url'],'/api/pull'),headers=headers(ep),json={'model':body['model'],'stream':True},stream=True,timeout=(10,300)) as r:
-                yield from r.iter_lines(keepends=True)
-        finally: BACKEND_OPERATION.clear()
-    return StreamingResponse(stream(),media_type='application/x-ndjson',background=BackgroundTask(BACKEND_OPERATION.clear))
+        with backend_request(ep,'POST',endpoint_url(ep['url'],'/api/pull'),headers=headers(ep),json={'model':body['model'],'stream':True},stream=True,timeout=(10,300)) as r:
+            yield from r.iter_lines(keepends=True)
+    return ReservedStream(stream(),media_type='application/x-ndjson')
 
 @app.post('/api/ollama/{id}/delete')
 def delete(id:str,body:dict):

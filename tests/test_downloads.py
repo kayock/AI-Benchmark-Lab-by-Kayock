@@ -91,3 +91,14 @@ def test_publication_never_overwrites_existing_destination(model):
             download_model(model,progress)
     assert (root/'model.gguf').read_bytes()==b'keep'
     assert (root/'model.gguf.part').read_bytes()==DATA
+
+def test_recover_interrupted_verified_publication(model):
+    root=directory(model)
+    partial=root/'model.gguf.part'
+    final=root/'model.gguf'
+    partial.write_bytes(DATA)
+    final.hardlink_to(partial)
+    with patch('lab.core.requests.get') as get:
+        assert download_model(model)['verified']
+        get.assert_not_called()
+    assert final.read_bytes()==DATA and not partial.exists()

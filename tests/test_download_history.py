@@ -42,3 +42,24 @@ def test_stop_request_is_generation_scoped(tmp_path,monkeypatch):
     core.put('launcher','active',{'generation':'new','status':'running'})
     assert core.get('launcher-stop','new') is None
     assert core.get('launcher-stop','old')['generation']=='old'
+
+def test_stale_launcher_identity(tmp_path,monkeypatch):
+    setup_db(tmp_path,monkeypatch)
+    import os
+    core.put('launcher','active',{'generation':'stale','status':'running','pid':os.getpid(),'create_time':-1})
+    with pytest.raises(RuntimeError,match='no longer running'): stop_request()
+    assert core.get('launcher-stop','stale') is None
+
+def test_backend_mutations_blocked_during_experiment(tmp_path,monkeypatch):
+    setup_db(tmp_path,monkeypatch)
+    import importlib
+    module=importlib.import_module('lab.app')
+    with TestClient(app,base_url='http://127.0.0.1') as c:
+        module.EXPERIMENT_DONE.clear()
+        try:
+            with patch('lab.network.requests.delete') as delete:
+                assert c.post('/api/ollama/ollama/delete',json={'model':'fixture','confirm':True}).status_code==409
+                delete.assert_not_called()
+            assert c.post('/api/ollama/ollama/pull',json={'model':'fixture','confirm':True}).status_code==409
+            assert c.post('/api/endpoints',json={'id':'fixture','type':'ollama','url':'http://localhost:11434'}).status_code==409
+        finally: module.EXPERIMENT_DONE.set()
