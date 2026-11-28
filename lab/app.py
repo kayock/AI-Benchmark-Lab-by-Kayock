@@ -257,9 +257,29 @@ def leaderboard():
 def export_csv(): return Response(csv_runs(rows('run')+rows('attempt')),media_type='text/csv',headers={'Content-Disposition':'attachment; filename="benchmark-results.csv"'})
 @app.get('/api/version')
 def version(): return {'version':VERSION}
+def pull_events(ep,model):
+    """Emit bounded validated NDJSON and an explicit lab terminal outcome."""
+    from .network import backend_request,bounded_lines
+    def event(data): return (json.dumps(data,allow_nan=False)+'\n').encode('utf-8')
+    try:
+        with backend_request(ep,'POST',endpoint_url(ep['url'],'/api/pull'),headers=headers(ep),json={'model':model,'stream':True},stream=True,timeout=(10,300)) as r:
+            for line in bounded_lines(r,max_line=65536):
+                if not line.strip(): continue
+                data=json.loads(line)
+                if not isinstance(data,dict): raise ValueError('Invalid pull event')
+                if 'lab_terminal' in data: raise ValueError('Reserved pull event field')
+                if data.get('error'): raise ValueError('Backend reported pull failure: '+str(data['error'])[:500])
+                if data.get('status')=='success':
+                    yield event(data)
+                    break
+                yield event(data)
+            else: raise ValueError('Pull ended without backend success event')
+        yield event({'lab_terminal':'success'})
+    except Exception as exc:
+        yield event({'lab_terminal':'error','error':str(exc)[:500]})
+
 @app.post('/api/ollama/{id}/pull')
 def pull(id:str,body:dict):
-    from .network import backend_request
     from fastapi.responses import StreamingResponse
     with LOCK:
         ep=get('endpoint',id)
@@ -267,14 +287,16 @@ def pull(id:str,body:dict):
             raise HTTPException(400,'Confirmed Ollama model required')
         require_idle_backend()
         BACKEND_OPERATION.set()
+    stream=pull_events(ep,body['model'])
     class ReservedStream(StreamingResponse):
         async def __call__(self,scope,receive,send):
             try: await super().__call__(scope,receive,send)
-            finally: BACKEND_OPERATION.clear()
-    def stream():
-        with backend_request(ep,'POST',endpoint_url(ep['url'],'/api/pull'),headers=headers(ep),json={'model':body['model'],'stream':True},stream=True,timeout=(10,300)) as r:
-            yield from r.iter_lines(keepends=True)
-    return ReservedStream(stream(),media_type='application/x-ndjson')
+            finally:
+                # Starlette's synchronous iterator awaits each worker read.
+                # Close the generator before releasing the backend reservation.
+                stream.close()
+                BACKEND_OPERATION.clear()
+    return ReservedStream(stream,media_type='application/x-ndjson')
 
 @app.post('/api/ollama/{id}/delete')
 def delete(id:str,body:dict):
