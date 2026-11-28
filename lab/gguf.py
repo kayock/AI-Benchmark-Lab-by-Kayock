@@ -41,9 +41,11 @@ def parse_prefix(data):
 def read_remote(url):
     parsed=urlparse(url)
     if parsed.scheme!='https' or parsed.hostname!='huggingface.co' or '/resolve/' not in parsed.path: raise ValueError('Not a verified Hugging Face file URL')
-    # requests follows HF CDN redirects. Read a bounded prefix even if server ignores Range.
-    with requests.get(url,headers={'Range':f'bytes=0-{LIMIT-1}','Accept-Encoding':'identity'},stream=True,timeout=(10,20)) as r:
-        r.raise_for_status(); data=r.raw.read(LIMIT)
+    from .downloads import open_download
+    with open_download(url,{'Range':f'bytes=0-{LIMIT-1}','Accept-Encoding':'identity'},lambda:False) as r:
+        r.raise_for_status()
+        if r.status_code not in (200,206): raise ValueError('Unexpected metadata response')
+        data=r.raw.read(LIMIT)
     return parse_prefix(data)
 
 def architecture(info):

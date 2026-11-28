@@ -59,10 +59,19 @@ def stop():
         STATE['status']='stopped'
         return status()
 
+def owns_listener(port):
+    if CHILD is None or CHILD.poll() is not None: return False
+    try:
+        return any(c.status==core.psutil.CONN_LISTEN and c.laddr.port==port and c.laddr.ip=='127.0.0.1' for c in core.psutil.Process(CHILD.pid).net_connections(kind='tcp'))
+    except (core.psutil.Error,OSError): return False
+
 def require_owned(ep):
     with LOCK:
         if ep.get('id')!=ENDPOINT or not ep.get('managed') or not status()['running'] or STATE.get('status')!='ready' or ep.get('generation')!=STATE.get('generation'):
             raise ValueError('Managed endpoint no longer belongs to a live lab-owned server')
+        port=STATE.get('port')
+        if ep.get('url')!=f'http://127.0.0.1:{port}/v1' or not owns_listener(port):
+            raise ValueError('Managed listening socket ownership lost')
 
 def start(model,context,gpu_layers,port,cancel=lambda:False):
     global CHILD
@@ -79,7 +88,7 @@ def start(model,context,gpu_layers,port,cancel=lambda:False):
             s.bind(('127.0.0.1',port))
         logdir=core.ROOT/'managed-runtime'; logdir.mkdir(exist_ok=True)
         logfile=logdir/'llama-server.log'
-        if logfile.is_symlink() or logdir.is_symlink(): raise ValueError('Unsafe log destination')
+        if logfile.is_symlink() or logdir.is_symlink() or (logfile.exists() and (not logfile.is_file() or logfile.stat().st_nlink!=1)): raise ValueError('Unsafe log destination')
         started=time.monotonic()
         with logfile.open('wb') as log:
             CHILD=subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,shell=False)
@@ -90,6 +99,8 @@ def start(model,context,gpu_layers,port,cancel=lambda:False):
             while time.monotonic()<deadline:
                 if cancel(): raise InterruptedError('Managed startup cancelled')
                 if CHILD.poll() is not None: raise ValueError('Managed server exited; inspect llama-server.log')
+                if not owns_listener(port):
+                    time.sleep(.25); continue
                 try:
                     # No credentials, proxy environment or redirects on owned loopback.
                     with core.requests.Session() as session:
@@ -109,8 +120,7 @@ def start(model,context,gpu_layers,port,cancel=lambda:False):
                                         raise ValueError('Managed server model/context readback mismatch')
                                     if CHILD.poll() is not None: raise ValueError('Managed server exited during startup')
                                     # Prove that the listening socket belongs to our child.
-                                    listeners=core.psutil.Process(CHILD.pid).net_connections(kind='tcp')
-                                    if not any(c.status==core.psutil.CONN_LISTEN and c.laddr.port==port for c in listeners):
+                                    if not owns_listener(port):
                                         raise ValueError('Cannot establish ownership of managed listening socket')
                                     core.put('endpoint',ENDPOINT,ep)
                                     STATE.update(status='ready',exact_model_id=ids[0],startup_s=time.monotonic()-started)

@@ -91,7 +91,8 @@ def reconcile_inventory(ep,result):
             put('model',m['id'],{**m,'installed':False,'inventory_missing':now()})
     return result
 def fetch(ep,path):
-    r=requests.get(endpoint_url(ep['url'],path),headers=headers(ep),timeout=20); r.raise_for_status(); return r.json()
+    from .network import backend_request
+    with backend_request(ep,'GET',endpoint_url(ep['url'],path),headers=headers(ep),timeout=20) as r: return r.json()
 def installed(ep):
     oll=ep['type']=='ollama'; raw=fetch(ep,'/api/tags' if oll else '/models'); result=[]
     for m in raw.get('models' if oll else 'data',[]):

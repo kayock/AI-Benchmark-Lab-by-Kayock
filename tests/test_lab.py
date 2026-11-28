@@ -23,6 +23,7 @@ def test_scoring():
 
 def test_stream_fixture():
     class Response:
+        status_code=200
         def __enter__(self): return self
         def __exit__(self,*a): pass
         def raise_for_status(self): pass

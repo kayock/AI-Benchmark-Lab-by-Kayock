@@ -100,6 +100,7 @@ def test_actual_tool_execution():
         assert result['score']==1 and result['tool_evidence']['executed']; assert f.call_args.args[3]['_tool_messages'][-1]['content']==str(a+b)
 
 class Stream:
+    status_code=200
     def __init__(self,lines): self.lines=lines
     def __enter__(self): return self
     def __exit__(self,*args): pass

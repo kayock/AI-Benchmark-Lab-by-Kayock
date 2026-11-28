@@ -110,8 +110,9 @@ def test_managed_model_changed_rejected(tmp_path):
 def test_managed_stale_generation_rejected(monkeypatch):
     child=Mock(); child.poll.return_value=None
     monkeypatch.setattr(managed,'CHILD',child)
-    monkeypatch.setattr(managed,'STATE',{'status':'ready','generation':'new'})
-    ep={'id':managed.ENDPOINT,'managed':True,'generation':'old'}
+    monkeypatch.setattr(managed,'STATE',{'status':'ready','generation':'new','port':18081})
+    monkeypatch.setattr(managed,'owns_listener',lambda port:True)
+    ep={'id':managed.ENDPOINT,'managed':True,'generation':'old','url':'http://127.0.0.1:18081/v1'}
     with pytest.raises(ValueError,match='no longer'): managed.require_owned(ep)
     managed.require_owned({**ep,'generation':'new'})
 

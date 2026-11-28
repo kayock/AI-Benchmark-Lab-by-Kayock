@@ -8,7 +8,8 @@ def kind(ep):
 def root(ep):
     return {**ep,'url':ep['url'].rstrip('/').removesuffix('/v1')}
 def post(ep,path,payload):
-    r=requests.post(endpoint_url(ep['url'],path),headers=headers(ep),json=payload,timeout=180); r.raise_for_status(); return r.json()
+    from .network import backend_request
+    with backend_request(ep,'POST',endpoint_url(ep['url'],path),headers=headers(ep),json=payload,timeout=180) as r: return r.json()
 CONTROLS={'context','num_gpu','num_thread','num_batch','flash_attention','kv_placement','kv_precision','tensor_split','gpu_offload','eval_batch_size','offload_kv_cache_to_gpu'}
 def unload_owned_lm_instance(ep, instance, owned):
     """Only unload instances explicitly loaded by this benchmark worker."""
@@ -136,7 +137,8 @@ def inventory_v2(ep):
 def lm_native_infer(ep,model,prompt,settings,cancel):
     base=root(ep); start=time.perf_counter(); first=None; text=[]; text_size=0; stats=None; load=None; ended=False; instance=None
     payload={'model':model,'input':prompt,'stream':True,'store':False,'temperature':settings.get('temperature',0),'max_output_tokens':settings.get('max_tokens',256)}
-    with requests.post(endpoint_url(base['url'],'/api/v1/chat'),headers=headers(ep),json=payload,stream=True,timeout=(10,settings.get('timeout',180))) as r:
+    from .network import backend_request
+    with backend_request(ep,'POST',endpoint_url(base['url'],'/api/v1/chat'),headers=headers(ep),json=payload,stream=True,timeout=(10,settings.get('timeout',180))) as r:
         r.raise_for_status()
         for raw in r.iter_lines(chunk_size=1):
             if cancel(): raise InterruptedError()
