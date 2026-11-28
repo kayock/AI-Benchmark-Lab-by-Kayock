@@ -22,7 +22,7 @@ async def lifespan(app):
         finally:
             stop_worker.set(); WAKE.set(); worker.join(timeout=2)
             recover_jobs()
-app=FastAPI(title='AI Benchmark Lab',version='0.2.1',lifespan=lifespan)
+app=FastAPI(title='AI Benchmark Lab',version='0.2.2',lifespan=lifespan)
 @app.middleware('http')
 async def local_guard(request:Request,call_next):
     host=request.headers.get('host','').split(':')[0]
@@ -95,7 +95,7 @@ def queue(body:dict):
         for trial in range(trials*(3 if mode=='extended' else 1)):
             for case in suite: tasks.append(dict(endpoint=t['endpoint'],model=t['model'],case=case,settings=validate_settings({**settings,**t.get('settings',{})}),trial=trial,endpoint_fingerprint=fingerprint(get('endpoint',t['endpoint']))))
     if len(tasks)>20000: raise HTTPException(400,'Queue too large')
-    jid=str(uuid.uuid4()); job=dict(id=jid,status='queued',tasks=tasks,created=now(),version='0.2.1',mode=mode,epoch=0); put('job',jid,job); WAKE.set(); return job
+    jid=str(uuid.uuid4()); job=dict(id=jid,status='queued',tasks=tasks,created=now(),version='0.2.2',mode=mode,epoch=0); put('job',jid,job); WAKE.set(); return job
 @app.post('/api/optimization')
 def optimization(body:dict):
     ep=get('endpoint',body.get('endpoint')); model=body.get('model'); matrix=body.get('matrix'); base=body.get('settings',{})
@@ -126,7 +126,7 @@ def leaderboard():
 @app.get('/api/export.csv')
 def export_csv(): return Response(csv_runs(rows('run')+rows('attempt')),media_type='text/csv',headers={'Content-Disposition':'attachment; filename="benchmark-results.csv"'})
 @app.get('/api/version')
-def version(): return {'version':'0.2.1'}
+def version(): return {'version':'0.2.2'}
 @app.post('/api/ollama/{id}/pull')
 def pull(id:str,body:dict):
     ep=get('endpoint',id)
