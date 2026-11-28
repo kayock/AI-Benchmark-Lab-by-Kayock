@@ -118,7 +118,20 @@ def optimization(body:dict):
         job['optimization']=True; put('job',job['id'],job)
     return job
 @app.get('/api/jobs')
-def jobs(): return rows('job')
+def jobs(summary:bool=False):
+    if not summary: return rows('job')
+    # SQLite projects scalar fields rather than transferring full task payloads.
+    with conn() as c:
+        result=c.execute("""SELECT id,json_extract(body,'$.status') AS status,
+          json_extract(body,'$.optimization') AS optimization,
+          json_array_length(body,'$.tasks') AS task_count,
+          json_extract(body,'$.failed_tasks') AS failed_tasks,
+          json_extract(body,'$.created') AS created,
+          json_extract(body,'$.error') AS error,
+          json_extract(body,'$.cleanup_error') AS cleanup_error
+          FROM records WHERE kind='job' ORDER BY rowid DESC""").fetchall()
+    return [dict(r) for r in result]
+
 @app.post('/api/jobs/{id}/{action}')
 def control(id:str,action:str):
     try: return transition(id,action)
