@@ -16,10 +16,10 @@ def run(ep,states,reply,exact,cancel=lambda:False):
         return result,post,unload,infer,put
 
 def test_lm_load_and_owned_cleanup():
-    r,p,u,i,_=run(LM,[lm(EMPTY)]+[lm(LOADED)]*5,{'instance_id':'new','load_time_seconds':1},'new')
+    r,p,u,i,_=run(LM,[lm(EMPTY)]+[lm(LOADED)]*6,{'instance_id':'new','load_time_seconds':1},'new')
     assert r['status']=='completed' and len(r['measurements'])==2
     assert r['load']['backend_load_s']==1
-    assert i.call_count==2 and u.call_args.args[1]=='new'
+    assert i.call_count==2 and u.call_args.args[1]=='new' and u.call_args.args[3]=='fixture'
 
 def test_lm_preserves_existing():
     r,p,u,i,_=run(LM,[lm(LOADED)],{},'new')
@@ -40,7 +40,7 @@ def test_router_preserves_existing():
 
 def test_lm_context_mismatch_cleanup():
     wrong={**LOADED,'loaded_instances':[{'id':'new','config':{'context_length':2048}}]}
-    r,p,u,i,_=run(LM,[lm(EMPTY),lm(wrong)],{'instance_id':'new'},'new')
+    r,p,u,i,_=run(LM,[lm(EMPTY),lm(wrong),lm(wrong)],{'instance_id':'new'},'new')
     assert r['status']=='error'
     i.assert_not_called(); assert u.call_args.args[1]=='new'
 
