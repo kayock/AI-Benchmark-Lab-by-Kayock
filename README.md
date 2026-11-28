@@ -78,7 +78,7 @@ python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-Use the application virtual environment on an installed system. `tests/test_lab.py` is byte-identical to 0.1.0. `tests/test_v2.py` uses isolated SQLite data, deterministic fixtures and a localhost HTTP test server. The test server is never started by the production application. The verified baseline commit ee074c8 passed 122 backend tests per Windows/Linux Python 3.10/3.12 job and one Chromium browser smoke test. New commits require their own CI confirmation. Real model inference and physical GPU qualification remain outstanding. `COMPLETION.md` contains actual execution evidence and limitations; `CHANGELOG.md` lists changes. For a future release: run tests, live catalog checks, actual model runs on each target backend, compare telemetry against vendor tools, test browser controls and Windows scripts, then archive source excluding virtual environments, caches, databases, tokens and downloaded weights.
+Use the application virtual environment on an installed system. `tests/test_lab.py` is byte-identical to 0.1.0. `tests/test_v2.py` uses isolated SQLite data, deterministic fixtures and a localhost HTTP test server. The test server is never started by the production application. The verified baseline commit 830e2f9 passed all nine CI jobs, including Windows/Linux Python 3.10/3.12 regression and installer jobs and three Chromium browser tests. New commits require their own CI confirmation. Real model inference and physical GPU qualification remain outstanding. `COMPLETION.md` contains actual execution evidence and limitations; `CHANGELOG.md` lists changes. For a future release: run tests, live catalog checks, actual model runs on each target backend, compare telemetry against vendor tools, test browser controls and Windows scripts, then archive source excluding virtual environments, caches, databases, tokens and downloaded weights.
 
 ### Runtime documentation used for implementation
 
@@ -97,6 +97,10 @@ These are protocol references, not evidence that an actual local model was run d
 - Fresh/resident experiments start an owned child, measure two requests, record startup separately and clean up. Cancel is cooperative; blocked HTTP calls can delay cancellation. The OS file cache is not cleared. Results are separate from normal comparison cohorts.
 - Results loads paginated summaries and retrieves full details individually. JSON/CSV export includes complete benchmark history.
 - Diagnostics is available at /api/diagnostics. Efficiency rankings require complete evidence and use host memory peaks, not isolated model memory.
-- Installers and CI use constraints.txt, with version-specific Python 3.10 dependencies. These constraints pin selected packages, not a complete transitive lockfile.
+- Installers and CI use constraints.txt, with version-specific Python 3.10 dependencies. Constraints include the transitive versions recovered from passing CI; package hashes are not locked.
 
 See COMPLETION.md for current scope and evidence. No physical GPU or real model run is claimed by the CI suite.
+
+### Source packaging
+
+Run `python scripts/package_release.py` from a Git checkout. The allowlisted source ZIP and SHA-256 sidecar appear under `dist/`; the CI package job extracts and installs the archive before uploading it as an Actions artifact. No models, databases, virtual environments or private settings are packaged. A package artifact is not a hardware qualification or a tagged final release.

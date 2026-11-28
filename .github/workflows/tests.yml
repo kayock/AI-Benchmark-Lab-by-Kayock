@@ -48,3 +48,22 @@ jobs:
         shell: cmd
         run: install.bat
       - run: python scripts/installer_smoke.py
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python scripts/package_release.py
+      - run: |
+          mkdir -p /tmp/lab-package-check
+          python -m zipfile -e dist/*.zip /tmp/lab-package-check
+          cd /tmp/lab-package-check/AI-Benchmark-Lab-$(cat "$GITHUB_WORKSPACE/VERSION")
+          sh install.sh
+          python scripts/installer_smoke.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AI-Benchmark-Lab-source
+          path: dist/
+          if-no-files-found: error
