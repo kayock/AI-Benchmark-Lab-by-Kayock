@@ -44,4 +44,7 @@ Operator reported batch 7 CI passed. Remove periodic idle job-history scans: sta
 ## Batch 9
 Operator screenshot confirms batch 8 CI 46214754420 succeeded, preserving existing v0.8.6 assets and tag. Precompute seeded ordering once per trial and validate settings/read endpoint/fingerprint once per target, preserving runtime endpoint-change checks and task order. Forward custom optimization cases to queue creation. Add operation-count and custom optimization regressions. CI pending; timing benchmarks and active worker database optimization remain open.
 
+## Batch 10
+Batch 9 CI 46214975797 completed successfully. Split dynamic sampling from static inventory, skipping disk, executable, CPU identification and Windows CIM discovery inside inference sampling while retaining NVIDIA and Linux dynamic GPU evidence. Advance measurement revision for changed instrumentation. Add operation-count and summary regressions. CI pending; real hardware timing and GPU subprocess consolidation remain open.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.

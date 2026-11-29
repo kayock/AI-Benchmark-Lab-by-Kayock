@@ -1,7 +1,7 @@
 import re, statistics, math
 from .core import *
 from .version import VERSION
-MEASUREMENT_REVISION='seventh-v1'
+MEASUREMENT_REVISION='seventh-dynamic-sampling-v2'
 SCORING_REVISION='restricted-syntax-v3'
 from .adapters import kind, prepare, after, telemetry, lm_native_infer, unload_owned_lm_instance
 from .suite import CASES_V2, DIFFICULTY
@@ -221,7 +221,7 @@ def start_sampler(ep,stop,samples):
 def sample(stop, samples):
     while not stop.is_set():
         try:
-            snapshot=hardware()
+            snapshot=hardware_sample()
             if not stop.is_set(): samples.append(snapshot)
         except Exception: pass
         stop.wait(1)

@@ -131,8 +131,8 @@ def nvidia_gpus():
         result.append(g)
     return result
 
-def hardware():
-    vm=psutil.virtual_memory(); disk=shutil.disk_usage(ROOT); gpus=nvidia_gpus()
+def gpu_snapshot(include_inventory=True):
+    gpus=nvidia_gpus()
     nvidia_clock_evidence(gpus)
     if platform.system()=='Linux':
         for p in Path('/sys/class/drm').glob('card[0-9]*'):
@@ -153,7 +153,7 @@ def hardware():
             total=read('mem_info_vram_total'); used=read('mem_info_vram_used')
             scope=gpu_memory_scope(v,total,gtt_total=read('mem_info_gtt_total'))
             gpus.append(dict(id=str(d.resolve()),name={'0x1002':'AMD','0x8086':'Intel','0x10de':'NVIDIA'}.get(v,v)+' '+p.name,total_mib=total/1048576 if total is not None else None,used_mib=used/1048576 if used is not None else None,free_mib=(total-used)/1048576 if total is not None and used is not None else None,utilization=read('gpu_busy_percent'),source='sysfs',memory_scope=scope,shared_memory=scope=='possibly-shared'))
-    elif platform.system()=='Windows':
+    elif include_inventory and platform.system()=='Windows':
         out=command(['powershell','-NoProfile','-Command','Get-CimInstance Win32_VideoController | Select-Object Name,PNPDeviceID | ConvertTo-Json -Compress'])
         if out:
             try:
@@ -163,6 +163,15 @@ def hardware():
                     if 'NVIDIA' in d['Name'].upper() and any(g['source']=='nvidia-smi' for g in gpus): continue
                     gpus.append(dict(id=d['PNPDeviceID'],name=d['Name'],total_mib=None,free_mib=None,source='CIM'))
             except (ValueError,KeyError): pass
+    return gpus
+
+def hardware_sample():
+    """Dynamic telemetry only; static inventory is recorded before inference."""
+    vm=psutil.virtual_memory()
+    return dict(ram_total=vm.total,ram_free=vm.available,cpu_percent=psutil.cpu_percent(),cpu_frequency_mhz=cpu_frequency_mhz(),gpus=gpu_snapshot(include_inventory=False))
+
+def hardware():
+    vm=psutil.virtual_memory(); disk=shutil.disk_usage(ROOT); gpus=gpu_snapshot()
     cpu=platform.processor()
     if sys.platform.startswith('linux'):
         try: cpu=next(x.split(':',1)[1].strip() for x in Path('/proc/cpuinfo').read_text().splitlines() if x.startswith('model name'))
