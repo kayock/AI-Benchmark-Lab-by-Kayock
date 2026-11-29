@@ -71,4 +71,7 @@ CI 46222528423 failed at line 271 due to a duplicate source suffix inserted by t
 ## Batch 18
 CI 46223026675 passed the second catalog correction. Serialize local scan observations and publication within the application process, atomically publish discovered records and reconcile absence in one SQLite transaction, and avoid advertised shard-count allocations. Add rollback, partial scan and concurrency regressions. CI pending. Filesystem mutation during observation and bounded directory enumeration remain open.
 
+## Batch 19
+Batch 18 CI 46223293211 passed. Replace eager os.walk enumeration with budgeted scandir iteration; count all entries including links, reject invalid budgets, avoid following symlink entries, check file identity before/during/after bounded metadata reads, and suppress absence reconciliation when observed directories change. Add six regressions. Partial scan ordering can differ because enumeration stops at the budget instead of sorting an unbounded directory. Best-effort stat checks are not a filesystem snapshot or a content hash and cannot eliminate all external mutation races. CI pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.
