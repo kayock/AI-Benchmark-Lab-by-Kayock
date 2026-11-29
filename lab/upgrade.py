@@ -104,6 +104,27 @@ def recommendation_matches(model,group):
             and strong_digest(identity.get('digest')) and identity['digest']==revision.get('digest')
             and identity.get('digest_scheme')==revision.get('digest_scheme'))
 
+def repeated_job_evidence(groups,cats):
+    import statistics
+    # Cohorts already require identical coverage and runtime settings.
+    # Do not sum repeated case counts as if they were independent tasks.
+    unique={}
+    for g in groups:
+        unique[g['job']]=g
+    counts=[]; accuracies=[]; speeds=[]
+    for key in sorted(unique):
+        g=unique[key]
+        selected=[v for k,v in g['categories'].items() if not cats or k in cats]
+        count=sum(v['unique_scored_cases'] for v in selected)
+        counts.append(count)
+        if count>=5 and all(v['case_macro_accuracy'] is not None for v in selected if v['unique_scored_cases']):
+            accuracies.append(sum(v['case_macro_accuracy']*v['unique_scored_cases'] for v in selected if v['unique_scored_cases'])/count)
+        if g['speed_samples']>=5 and g['generation_tps'] is not None:
+            speeds.append(g['generation_tps'])
+    n=len(unique)
+    return (min(counts,default=0),statistics.mean(accuracies) if n and len(accuracies)==n else None,
+            statistics.median(speeds) if n and len(speeds)==n else None,n)
+
 def ranked_recommendations(models,h,runs,task,context,precision,placement,fallback,jobs=None):
     from .rankings import leaderboard_data
     groups=leaderboard_data(jobs or [],runs) if jobs else []
@@ -121,17 +142,13 @@ def ranked_recommendations(models,h,runs,task,context,precision,placement,fallba
         aliases={'coding':{'code','code-generation','text-to-code'},'math':{'math','mathematics'},'tools':{'tool-calling','function-calling'},'agent':{'agent','agentic'},'conversation':{'conversational','chat'},'assistant':{'conversational','chat'},'context':{'long-context'},'science':{'science'},'creative':{'creative-writing'}}
         matched=sorted(tags & aliases.get(task,set())); evidence.extend('Source tag: '+t for t in matched)
         eligible=[g for g in common if recommendation_matches(m,g)]
-        # A missing strong model digest is not proof of identity.
-        group=max(eligible,key=lambda g:(g.get('scored',0),g.get('job',''))) if eligible else None
-        selected=[v for k,v in group['categories'].items() if not cats or k in cats] if group else []
-        count=sum(v['unique_scored_cases'] for v in selected)
-        acc=sum(v['case_macro_accuracy']*v['unique_scored_cases'] for v in selected if v['case_macro_accuracy'] is not None)/count if count>=5 else None
-        speed=group['generation_tps'] if group and group['speed_samples']>=5 else None
-        evidence.append(f'{count} comparable scored cases; accuracy {acc}' if count else 'No comparable digest-verified local evidence')
-        if speed is not None: evidence.append(f'Median reported generation speed: {speed:.2f} tok/s')
+        # One vote per comparable job, not per fastest or highest-scoring run.
+        count,acc,speed,job_count=repeated_job_evidence(eligible,cats)
+        evidence.append(f'{count} comparable scored cases per job; mean job accuracy {acc}; {job_count} qualifying jobs' if count else 'No comparable digest-verified local evidence')
+        if speed is not None: evidence.append(f'Median of job median reported generation speeds: {speed:.2f} tok/s')
         fit={'Full GPU compatible':4,'Multi-GPU compatible':3,'Hybrid CPU/GPU compatible':2,'CPU compatible':1,'Compatibility unknown':0,'Insufficient resources':-1}[r['classification']]
         rank=(fit>=1, speed is not None if task=='speed' else acc is not None, (speed or 0) if task=='speed' else (acc or 0),len(matched),fit,-(m.get('size') or 10**15))
-        r.update(workload=task,capability_evidence=evidence,local_accuracy=acc,local_speed=speed,local_cases=count); out.append((rank,r))
+        r.update(workload=task,capability_evidence=evidence,local_accuracy=acc,local_speed=speed,local_cases=count,local_jobs=job_count); out.append((rank,r))
     return [r for _,r in sorted(out,key=lambda x:x[0],reverse=True)]
 
 def group_shards(repo,detail,config=None):
