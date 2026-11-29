@@ -77,6 +77,21 @@ def completion_verified(turn,settings,backend):
     if reason not in ('stop','tool_calls','function_call'): return False
     return tool_turn_complete(turn,settings)
 
+def stream_object(value,label):
+    if not isinstance(value,dict): raise ValueError('Invalid '+label+' object')
+    return value
+
+def stream_text(value,label):
+    if value is None: return ''
+    if not isinstance(value,str): raise ValueError('Invalid '+label+' text')
+    return value
+
+def stream_calls(value):
+    if value is None: return []
+    if not isinstance(value,list) or len(value)>16 or any(not isinstance(v,dict) for v in value):
+        raise ValueError('Invalid tool call list')
+    return value
+
 def infer(ep,model,prompt,settings,cancel):
     if kind(ep)=='lmstudio' and not settings.get('_legacy_openai') and not settings.get('_tool_schema') and not settings.get('_tool_messages') and 'seed' not in settings: return lm_native_infer(ep,model,prompt,settings,cancel)
     oll=ep['type']=='ollama'; start=time.perf_counter(); first=None; end=None; parts=[]; text_size=0; stats={}; usage={}; finish=None
@@ -112,25 +127,43 @@ def infer(ep,model,prompt,settings,cancel):
             for field in ('timings','stats'):
                 if field in d and d[field] is not None: validate_numeric_telemetry(d[field],{})
             telemetry(d,stats)
-            if d.get('model'):
+            if 'model' in d:
+                if not isinstance(d['model'],str) or not d['model'].strip(): raise ValueError('Invalid reported model identity')
                 if reported_model is not None and reported_model!=d['model']: raise ValueError('Model identity changed during streaming')
                 if d['model']!=model: raise ValueError('Backend returned unexpected model identity')
                 reported_model=d['model']
-            if oll and d.get('done') is True: terminal=True
             if oll:
-                token=d.get('message',{}).get('content',''); stats.update({k:v for k,v in d.items() if k.endswith('_duration') or k.endswith('_count')}); finish=d.get('done_reason',finish)
+                if 'done' in d and type(d['done']) is not bool: raise ValueError('Invalid done flag')
+                if d.get('done') is True: terminal=True
+                message=stream_object(d.get('message',{}),'message')
+                token=stream_text(message.get('content'),'content')
+                stats.update({k:v for k,v in d.items() if k.endswith('_duration') or k.endswith('_count')})
+                reason=d.get('done_reason')
+                if reason is not None: finish=stream_text(reason,'finish reason')
+                for i,tc in enumerate(stream_calls(message.get('tool_calls'))):
+                    fn=stream_object(tc.get('function',{}),'function')
+                    name=stream_text(fn.get('name'),'function name')
+                    args=stream_object(fn.get('arguments',{}),'function arguments')
+                    tool_calls[i]={'id':str(i),'name':name,'arguments':json.dumps(args)}
             else:
-                ch=d.get('choices') or []; token=ch[0].get('delta',{}).get('content') or '' if ch else ''; usage.update(d.get('usage') or {}); finish=ch[0].get('finish_reason') or finish if ch else finish
-            validate_numeric_telemetry(stats,usage)
-            if not oll and ch:
-                for tc in ch[0].get('delta',{}).get('tool_calls',[]):
+                ch=d.get('choices',[])
+                if not isinstance(ch,list) or len(ch)>1: raise ValueError('Expected at most one response choice')
+                choice=stream_object(ch[0],'choice') if ch else {}
+                if 'index' in choice and (type(choice['index']) is not int or choice['index']!=0): raise ValueError('Unexpected response choice index')
+                delta=stream_object(choice.get('delta',{}),'delta')
+                token=stream_text(delta.get('content'),'content')
+                if d.get('usage') is not None: usage.update(stream_object(d['usage'],'usage'))
+                reason=choice.get('finish_reason')
+                if reason is not None: finish=stream_text(reason,'finish reason')
+                for tc in stream_calls(delta.get('tool_calls')):
                     index=tc.get('index',0)
                     if type(index) is not int or not 0<=index<16: raise ValueError('Tool call limit exceeded')
-                    x=tool_calls.setdefault(index,{'id':'','name':'','arguments':''}); x['id']+=tc.get('id') or ''; fn=tc.get('function',{}); x['name']+=fn.get('name') or ''; x['arguments']+=fn.get('arguments') or ''
-            if oll:
-                for i,tc in enumerate(d.get('message',{}).get('tool_calls',[])):
-                    if i>=16: raise ValueError('Tool call limit exceeded')
-                    fn=tc.get('function',{}); tool_calls[i]={'id':str(i),'name':fn.get('name'),'arguments':json.dumps(fn.get('arguments',{}))}
+                    x=tool_calls.setdefault(index,{'id':'','name':'','arguments':''})
+                    x['id']+=stream_text(tc.get('id'),'tool ID')
+                    fn=stream_object(tc.get('function',{}),'function')
+                    x['name']+=stream_text(fn.get('name'),'function name')
+                    x['arguments']+=stream_text(fn.get('arguments'),'function arguments')
+            validate_numeric_telemetry(stats,usage)
             if any(len(x['arguments'])>16384 or len(x['id'])>512 or len(x['name'] or '')>128 for x in tool_calls.values()): raise ValueError('Tool call size limit exceeded')
             if token:
                 if first is None: first=time.perf_counter()
