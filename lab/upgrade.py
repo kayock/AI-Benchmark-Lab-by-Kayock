@@ -11,13 +11,16 @@ def kv_bytes(model, context, precision='f16'):
     if not isinstance(a,dict): return None
     a=a.get('text_config',a)
     if not isinstance(a,dict): return None
-    layers=a.get('num_hidden_layers'); heads=a.get('num_attention_heads'); kv=a.get('num_key_value_heads') or heads; hidden=a.get('hidden_size'); dim=a.get('head_dim') or (hidden//heads if isinstance(hidden,int) and isinstance(heads,int) and heads>0 and hidden%heads==0 else None)
+    layers=a.get('num_hidden_layers'); heads=a.get('num_attention_heads'); hidden=a.get('hidden_size')
+    kv=a.get('num_key_value_heads'); kv=heads if kv is None else kv
+    dim=a.get('head_dim')
+    if dim is None and type(hidden) is int and type(heads) is int and heads>0 and hidden%heads==0: dim=hidden//heads
     # MLA, recurrent and hybrid architectures need different formulas.
     typ=str(a.get('model_type',model.get('architecture',''))).lower()
     if any(x in typ for x in ('deepseek_v2','deepseek_v3','deepseek2','deepseek3','mamba','rwkv','jamba','qwen3_next','qwen3_5')) or a.get('kv_lora_rank') or a.get('layer_types') or a.get('sliding_window') and a.get('use_sliding_window',True): return None
     if not all(type(x) is int and 0<x<=2_000_000 for x in (layers,heads,kv,dim,context)) or precision not in PRECISION: return None
     if kv>heads or heads%kv: return None
-    vdim=a.get('value_head_dim') or dim
+    vdim=a.get('value_head_dim'); vdim=dim if vdim is None else vdim
     if type(vdim) is not int or not 0<vdim<=2_000_000: return None
     return math.ceil(layers*kv*(dim+vdim)*context*PRECISION[precision])
 def hardware_key(h):
