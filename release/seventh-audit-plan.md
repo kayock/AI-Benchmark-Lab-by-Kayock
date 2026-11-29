@@ -131,4 +131,7 @@ CI 46231421664: all backend/browser/package jobs and both Windows installer advi
 ## Batch 38
 CI 46231799669 passed the bootstrap vulnerability remediation, including all configured advisory gates and extracted package. Fix installer matrix interpreter selection using explicit LAB_INSTALL_PYTHON=python on setup-python PATH; preserve default platform selection for normal installs. Validate actual installed interpreter major/minor from the completion marker against matrix expectations, including extracted package. No user machine or interpreter configuration modified. True Windows 3.10 installer qualification remains pending corrective CI.
 
+## Batch 39
+CI 46231980048 passed the actual interpreter matrix correction. Verify SHA-256 hashes recorded for installed distribution files on fresh install and installer rerun; reject missing file inventories, unsupported hash algorithms, out-of-environment paths and mismatches. Stream files in bounded chunks. Add three isolated tampering and inventory regressions. Wheel RECORD metadata is not an independent trust anchor; unhashed files are excluded and a complete wheel artifact hash lock remains outstanding. CI pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.

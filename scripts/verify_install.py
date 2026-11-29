@@ -1,5 +1,7 @@
 """Verify the local environment without installing, upgrading or starting a server."""
 import argparse
+import base64
+import hmac
 import hashlib
 import json
 import subprocess
@@ -21,6 +23,30 @@ def package_inventory():
         raise ValueError('Required packages missing')
     return packages
 
+def verify_distribution_files():
+    """Check wheel RECORD hashes without trusting paths outside this venv."""
+    root=Path(sys.prefix).resolve()
+    checked=0
+    for dist in distributions():
+        if dist.files is None: raise ValueError('Missing distribution file inventory')
+        for entry in dist.files:
+            expected=entry.hash
+            if expected is None: continue
+            if expected.mode!='sha256': raise ValueError('Unsupported distribution file hash')
+            path=Path(dist.locate_file(entry)).resolve()
+            if not path.is_relative_to(root) or not path.is_file():
+                raise ValueError('Invalid installed distribution file: '+str(entry))
+            digest=hashlib.sha256()
+            with path.open('rb') as source:
+                for block in iter(lambda:source.read(1024*1024),b''):
+                    digest.update(block)
+            actual=base64.urlsafe_b64encode(digest.digest()).decode('ascii').rstrip('=')
+            if not hmac.compare_digest(actual,expected.value):
+                raise ValueError('Installed distribution hash mismatch: '+str(entry))
+            checked+=1
+    if not checked: raise ValueError('No distribution file hashes verified')
+    return checked
+
 def manifest():
     return {'python':list(sys.version_info[:3]),
             'inputs':{name:hashlib.sha256((ROOT/name).read_bytes()).hexdigest()
@@ -29,6 +55,7 @@ def manifest():
 
 def check_dependencies():
     subprocess.run([sys.executable,'-m','pip','check'],check=True)
+    print('Verified installed distribution file hashes:',verify_distribution_files())
     import fastapi, uvicorn, requests, psutil
 
 def verify(marker,record=False):
