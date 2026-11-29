@@ -339,7 +339,6 @@ def run_queue(stop_worker=None):
                             if active_config!=config_key:
                                 release_owned()
                                 active_config=config_key
-                        th=threading.Thread(target=sample,args=(stop,samples),daemon=True); th.start()
                         runtime_settings={**task['settings'],**({'require_verified':True} if job.get('optimization') else {})}
                         evidence=prepare(ep,task['model'],runtime_settings); record['runtime']=evidence
                         if job.get('optimization') and kind(ep)=='lmstudio' and evidence.get('created_instance'):
@@ -359,12 +358,15 @@ def run_queue(stop_worker=None):
                             from .adapters import ollama_runtime_version
                             record['runtime_version_before']=ollama_runtime_version(ep)
                         effective_settings={**task['settings'],**({'_legacy_openai':True} if evidence.get('legacy_openai') else {})}
+                        th=threading.Thread(target=sample,args=(stop,samples),daemon=True); th.start()
                         if case[0]=='tool_execution': record.update(tool_test(ep,evidence['model'],case,effective_settings,cancelled))
                         elif case[0]=='agent_text':
                             from .agent import run_agent
                             record.update(run_agent(ep,evidence['model'],case,effective_settings,cancelled,infer,strict_json,aggregate_tool_turns,tool_turn_complete))
                         else:
                             record.update(infer(ep,evidence['model'],case[1],effective_settings,cancelled)); record['score'],record['scoring']=score(case,record['response'])
+                        stop.set()
+                        if th: th.join(); th=None
                         record['runtime']=after(ep,evidence['model'],task['settings'],evidence)
                         if kind(ep)=='ollama':
                             record['runtime_version_after']=ollama_runtime_version(ep)
@@ -389,6 +391,7 @@ def run_queue(stop_worker=None):
                         stop.set()
                         if th: th.join()
                     record['telemetry']=summarize(list(samples)) if ep and urlparse(ep['url']).hostname in ('localhost','127.0.0.1','::1') else {'scope':'remote backend; local hardware telemetry not attributed'}
+                    record['telemetry']['phase']='inference and scoring only; excludes runtime preparation and postflight'
                     with LOCK:
                         if cancelled():
                             record.update(id=rid+':attempt:'+str(uuid.uuid4()),status='interrupted',verification='incomplete',score=None); put('attempt',record['id'],record); break

@@ -42,7 +42,11 @@ def main():
     server=uvicorn.Server(uvicorn.Config(app,host='127.0.0.1',port=int(os.environ.get('LAB_PORT','8765'))))
     def watch():
         while not finished.wait(.25):
-            if core.get('launcher-stop',generation):
+            try:
+                requested=core.get('launcher-stop',generation)
+            except core.sqlite3.OperationalError:
+                continue
+            if requested:
                 server.should_exit=True
                 return
     @asynccontextmanager
