@@ -9,6 +9,12 @@ import urllib.request
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
+installer=['cmd.exe','/d','/c','install.bat'] if os.name=='nt' else ['sh','install.sh']
+marker=ROOT/'.venv/.lab-install-complete'
+before=marker.read_bytes()
+subprocess.run(installer,cwd=ROOT,check=True,timeout=60)
+assert marker.read_bytes()==before
+print('Existing environment verification passed without marker replacement')
 with socket.socket() as s:
     s.bind(('127.0.0.1',0))
     port=s.getsockname()[1]

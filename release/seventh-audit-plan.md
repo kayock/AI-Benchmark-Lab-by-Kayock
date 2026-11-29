@@ -119,4 +119,7 @@ CI 46229322673 passed batch 32. Extract existing dashboard CSS and JavaScript ve
 ## Batch 34
 CI 46229542054 passed the asset separation. Installation scripts now refuse to overwrite existing unverified environments and verify marked environments without changing packages. Fresh installs run pip check and import checks before writing an atomic completion marker recording interpreter, input hashes and direct package versions. Document fresh-directory retry and upgrade policy; no dependency versions changed. Existing legacy environments are intentionally not adopted automatically. Full transitive hash locking, vulnerability assessment and failure injection remain open. CI pending.
 
+## Batch 35
+CI 46229733518 passed batch 34. Record the complete installed distribution inventory with normalized names, reject duplicates and detect transitive version drift. Preserve existing markers, use unique temporary files and no-clobber marker publication; failed dependency checks leave no marker. Add three isolated regressions and rerun the real installer in smoke tests. Marker publication requires hardlink support; unsupported filesystems fail closed. Inventory is not a wheel hash lock or vulnerability scan. CI pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.
