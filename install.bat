@@ -7,11 +7,7 @@ if defined LAB_INSTALL_PYTHON (
     py -3 -m venv .venv
 )
 if errorlevel 1 exit /b 1
-.venv\Scripts\python.exe -m pip install --only-binary=:all: -c constraints.txt --upgrade pip
-if errorlevel 1 exit /b 1
-.venv\Scripts\python.exe -m pip install --only-binary=:all: -c constraints.txt -r requirements.txt
-if errorlevel 1 exit /b 1
-.venv\Scripts\python.exe -m pip uninstall -y setuptools
+.venv\Scripts\python.exe scripts\install_locked.py
 if errorlevel 1 exit /b 1
 .venv\Scripts\python.exe scripts\verify_install.py --record
 exit /b %errorlevel%

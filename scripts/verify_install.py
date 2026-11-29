@@ -48,9 +48,13 @@ def verify_distribution_files():
     return checked
 
 def manifest():
+    from install_locked import lock_path
+    lock=lock_path()
+    inputs=['constraints.txt','requirements.txt']
+    if lock is not None: inputs.append(lock.relative_to(ROOT).as_posix())
     return {'python':list(sys.version_info[:3]),
             'inputs':{name:hashlib.sha256((ROOT/name).read_bytes()).hexdigest()
-                      for name in ('constraints.txt','requirements.txt')},
+                      for name in inputs},
             'packages':package_inventory()}
 
 def check_dependencies():

@@ -137,4 +137,7 @@ CI 46231980048 passed the actual interpreter matrix correction. Verify SHA-256 h
 ## Batch 40
 CI 46232525051 passed installed RECORD verification. Collect actual wheel hashes from the verified package inventory in every installer matrix, reject missing/unexpected/duplicate wheels, and exercise pip --require-hashes against the downloaded wheel set without network access. Upload candidate lock artifacts and print hashes for review. Add five regression cases. These candidate locks are not yet trusted release inputs: the next stage must reconcile and commit them, then use them for fresh installation. No dependency versions or local installation behavior changed. CI pending.
 
+## Batch 41
+CI 46233682193 passed all eleven jobs. Retrieve all four candidate wheel locks directly from successful installer logs (82 platform-specific entries), validate counts and unique names, and commit the observed hashes without manual transcription. Use pip --require-hashes for matching x86-64 Linux/Windows Python 3.10/3.12 installations; preserve explicit version-constrained fallback for other combinations rather than silently claiming coverage. Include locks in deterministic packages and record the selected lock input hash in the installation marker. CI pending; no physical user installation changed.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.
