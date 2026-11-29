@@ -1,0 +1,23 @@
+# Seventh pre-installation audit
+
+Baseline: published v0.8.6, c0d0d10b260fe032b7c2ac83c2d63f75446777ec.
+Baseline CI: 46211131133, 383 backend tests in each matrix environment, five browser tests, eleven successful jobs.
+Target: v0.8.7 engineering preview, only after qualification. No local installation or changes to credentials, contexts or timeouts. Preserve prior release tags/assets and historical records.
+
+## Finite repair register
+- [ ] 1. Baseline: exact artifact inspection, inventory, dependencies, compatibility entry points, reproducible performance methodology.
+- [ ] 2. Measurement: streaming and cancellation overhead, strict instruction scoring and answer keys, per-turn completion, model identity, timing and telemetry, distinct measurement/scoring revision and historical isolation.
+- [ ] 3. Performance: idle polling, queue construction, database serialization, hardware sampling, GPU subprocesses, catalog/history/recommendations, metadata caching and safe checksum reuse, measured startup/shutdown and instrumentation overhead.
+- [ ] 4. Consolidation: JSON/digest validators, reservations, operation validation, filesystem stamps and paths, shards, ordering, safe interpreter primitives, architecture normalization, unused imports, unreachable branches and dependency cycles; preserve legacy interfaces.
+- [ ] 5. Persistence/concurrency: atomic local inventory, overlapping scans, strict serialization, indexes/query plans, transactions, lock ordering, worker lifecycle, recovery, database failures, bounded exports and stress tests.
+- [ ] 6. Hardware/discovery: Linux and Windows device evidence, numeric validation, shared memory, sizes/context/dimensions, KV and placement estimates, quantization, malformed catalogs, scan budgets, HF/Ollama evidence, recommendations.
+- [ ] 7. Runtime/security: route bounds, local-only access, credentials, URLs, redirects, child ownership, logs, links, download collisions, archives, restricted interpreters and tools, errors, dependencies.
+- [ ] 8. Frontend: split files, coordinate asynchronous requests, bounded rendering, progress, dynamic backend controls, custom optimization, selection preservation, escaping and browser tests.
+- [ ] 9. Tests: inspect every test, meaningful regressions, actual HTTP transport, concurrency, performance, answer keys, skips, coverage, static analysis.
+- [ ] 10. Installation: dependency audit and reproducibility, isolated Linux/Windows clean installs, disposable upgrade and rollback, historical records, shutdown, failures, package inspection.
+- [ ] 11. Release: final source review, full CI, performance evidence, documentation, version, package, gated publication, tag and checksum verification.
+
+## Batch 1
+Implemented generation-scoped in-memory cancellation checks for the queue worker. Persisted transition state and epoch remain unchanged; pause/resume cannot reactivate an old execution. Added tests for database-free checks, generation isolation and failed persistence. CI pending. The byte-oriented transport is intentionally unchanged in this batch; real HTTP streaming and first-token latency need separate qualification.
+
+Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.

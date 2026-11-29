@@ -215,6 +215,11 @@ def summarize(samples):
     frequencies=[s['cpu_frequency_mhz'] for s in samples if type(s.get('cpu_frequency_mhz')) in (int,float) and math.isfinite(s['cpu_frequency_mhz']) and s['cpu_frequency_mhz']>0]
     return {'cpu_frequency_samples':len(frequencies),'min_cpu_frequency_mhz':min(frequencies,default=None),'peak_cpu_frequency_mhz':max(frequencies,default=None),'samples':len(samples),'peak_system_ram_used':max((s['ram_total']-s['ram_free'] for s in samples),default=None),'peak_cpu_percent':max((s['cpu_percent'] for s in samples),default=None),'per_gpu':gpu,'scope':'whole local system, not remote backend or isolated model process'}
 LOCK=threading.RLock(); WAKE=threading.Event(); WORKER_ACTIVE=threading.Event()
+# Access registration only under LOCK; each execution owns an irreversible event.
+ACTIVE_CANCEL={}
+
+def execution_cancelled(stop_worker,event):
+    return stop_worker.is_set() or event.is_set()
 TOOL_SCHEMA=[{'type':'function','function':{'name':'add','description':'Add two integers','parameters':{'type':'object','properties':{'a':{'type':'integer'},'b':{'type':'integer'}},'required':['a','b'],'additionalProperties':False}}}]
 def execute_tool(call):
     if call.get('name')!='add': raise ValueError('Tool not allowlisted')
@@ -336,7 +341,10 @@ def transition(jid,action):
         if not j: raise KeyError(jid)
         allowed={'pause':('queued','running'),'resume':('paused','error'),'cancel':('queued','running','paused')}
         if action not in allowed or j['status'] not in allowed[action]: raise ValueError('Invalid transition')
-        j['status']={'pause':'paused','resume':'queued','cancel':'cancelled'}[action]; j['epoch']=j.get('epoch',0)+1; put('job',jid,j); WAKE.set(); return j
+        j['status']={'pause':'paused','resume':'queued','cancel':'cancelled'}[action]; j['epoch']=j.get('epoch',0)+1; put('job',jid,j)
+        active=ACTIVE_CANCEL.get(jid)
+        if active is not None: active.set()
+        WAKE.set(); return j
 
 def release_owned_instances(registry):
     """Recheck exact model key before releasing each worker-owned instance."""
@@ -354,9 +362,10 @@ def run_queue(stop_worker=None):
             with LOCK:
                 job=get('job',candidate['id']); jid=job['id']
                 if job['status']!='queued': continue
-                job['status']='running'; epoch=job.get('epoch',0); put('job',jid,job); WORKER_ACTIVE.set()
+                job['status']='running'; put('job',jid,job)
+                execution_event=threading.Event(); ACTIVE_CANCEL[jid]=execution_event; WORKER_ACTIVE.set()
             def cancelled():
-                j=get('job',jid); return stop_worker.is_set() or j['status']!='running' or j.get('epoch',0)!=epoch
+                return execution_cancelled(stop_worker,execution_event)
             owned_instances={}
             active_config=None
             def release_owned():
@@ -455,4 +464,6 @@ def run_queue(stop_worker=None):
                         if cleanup_error: current['cleanup_error']=cleanup_error
                         put('job',jid,current)
             finally:
-                WORKER_ACTIVE.clear()
+                with LOCK:
+                    if ACTIVE_CANCEL.get(jid) is execution_event: del ACTIVE_CANCEL[jid]
+                    WORKER_ACTIVE.clear()
