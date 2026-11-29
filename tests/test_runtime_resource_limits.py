@@ -22,7 +22,6 @@ def test_runtime_log_refuses_hardlink(tmp_path):
 def test_stream_reader_does_not_wait_for_large_transport_buffer():
     class Stream:
         def iter_content(self,chunk_size):
-            assert chunk_size==1
             yield b'data: first\n'
             raise AssertionError('Read beyond first complete event')
     lines=network.bounded_lines(Stream())

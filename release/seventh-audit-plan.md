@@ -18,6 +18,9 @@ Target: v0.8.7 engineering preview, only after qualification. No local installat
 - [ ] 11. Release: final source review, full CI, performance evidence, documentation, version, package, gated publication, tag and checksum verification.
 
 ## Batch 1
-Implemented generation-scoped in-memory cancellation checks for the queue worker. Persisted transition state and epoch remain unchanged; pause/resume cannot reactivate an old execution. Added tests for database-free checks, generation isolation and failed persistence. CI pending. The byte-oriented transport is intentionally unchanged in this batch; real HTTP streaming and first-token latency need separate qualification.
+Implemented generation-scoped in-memory cancellation checks for the queue worker. Persisted transition state and epoch remain unchanged; pause/resume cannot reactivate an old execution. Added tests for database-free checks, generation isolation and failed persistence. CI 46212527360 passed all eleven jobs; Ubuntu 3.12 reported 386 tests passed.
+
+## Batch 2
+Use bounded 8 KiB reads for HTTP chunked transfer framing, retaining byte reads for non-chunked framing to avoid delaying partial responses. Check cancellation between lines within a chunk. Add real HTTP first-event-before-completion tests for both framing modes, chunk-size bound and cancellation checks. CI pending; throughput improvements not yet measured. Socket read timeouts remain unchanged, and blocked reads are not interruptible by checkpoints.
 
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.

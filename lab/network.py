@@ -41,7 +41,13 @@ def bounded_lines(response,cancel=lambda:False,deadline=None,max_line=2_100_000)
             if len(line)>max_line: raise ValueError('Stream event too large')
             yield line
         return
-    for chunk in response.iter_content(chunk_size=1):
+    # urllib3's chunked stream yields as soon as an HTTP chunk arrives, even
+    # when the requested maximum is larger than that chunk. For non-chunked
+    # responses a fixed-size read can wait for more bytes; preserve the
+    # latency-safe fallback. Requests owns decoding and error translation.
+    raw=getattr(response,'raw',None)
+    chunk_size=8192 if getattr(raw,'chunked',False) is True else 1
+    for chunk in response.iter_content(chunk_size=chunk_size):
         checkpoint()
         if not chunk: continue
         start=0
@@ -51,6 +57,7 @@ def bounded_lines(response,cancel=lambda:False,deadline=None,max_line=2_100_000)
             if len(pending)+end-start>max_line: raise ValueError('Stream event too large')
             pending.extend(chunk[start:end])
             if end<len(chunk):
+                checkpoint()
                 yield bytes(pending).rstrip(b'\r')
                 pending.clear()
             start=end+1
