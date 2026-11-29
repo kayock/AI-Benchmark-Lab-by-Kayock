@@ -108,9 +108,12 @@ def repeated_job_evidence(groups,cats):
     import statistics
     # Cohorts already require identical coverage and runtime settings.
     # Do not sum repeated case counts as if they were independent tasks.
-    unique={}
+    unique={}; conflicting=set()
     for g in groups:
-        unique[g['job']]=g
+        key=g['job']
+        if key in unique and unique[key]!=g: conflicting.add(key)
+        else: unique[key]=g
+    for key in conflicting: unique.pop(key,None)
     counts=[]; accuracies=[]; speeds=[]
     for key in sorted(unique):
         g=unique[key]

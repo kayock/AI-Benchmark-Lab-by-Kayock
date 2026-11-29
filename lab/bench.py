@@ -150,6 +150,15 @@ def infer(ep,model,prompt,settings,cancel):
     gen=stats.get('eval_count',usage.get('completion_tokens')); dur=stats.get('eval_duration'); pp=stats.get('prompt_eval_duration'); pc=stats.get('prompt_eval_count',usage.get('prompt_tokens'))
     return dict(response=visible_text,observed_visible_chars=len(visible_text),observed_visible_chars_per_wall_s=observed_chars_per_s,tool_calls=list(tool_calls.values()),ttft_s=first-start if first is not None else None,total_s=elapsed,generation_tps=gen/(dur/1e9) if gen and dur else stats.get('predicted_per_second',stats.get('tokens_per_second')),prompt_tps=pc/(pp/1e9) if pc and pp else stats.get('prompt_per_second'),load_s=stats['load_duration']/1e9 if 'load_duration' in stats else None,completion_tokens=gen if gen is not None else stats.get('predicted_n',stats.get('total_output_tokens')),prompt_tokens=pc if pc is not None else (stats['prompt_n']+stats.get('cache_n',0) if 'prompt_n' in stats else stats.get('input_tokens')),prompt_processed_tokens=stats.get('prompt_n',stats.get('prompt_eval_count')),reported_model=reported_model,finish_reason=finish,backend_stats=stats,usage=usage,observed_text_span_s=end-first if end is not None else None)
 
+def local_measurement(ep):
+    return bool(ep and urlparse(ep['url']).hostname in ('localhost','127.0.0.1','::1'))
+
+def start_sampler(ep,stop,samples):
+    if not local_measurement(ep): return None
+    thread=threading.Thread(target=sample,args=(stop,samples),daemon=True)
+    thread.start()
+    return thread
+
 def sample(stop, samples):
     while not stop.is_set():
         try:
@@ -328,9 +337,10 @@ def run_queue(stop_worker=None):
                     if previous:
                         archive_failed_run(rid)
                     ep=get('endpoint',task['endpoint']); case=tuple(task['case']); samples=[]; stop=threading.Event(); th=None
-                    record=dict(id=rid,job=jid,queue_index=i,order_seed=job.get('order_seed'),order_policy=job.get('order_policy','legacy'),model=task['model'],endpoint=task['endpoint'],category=case[0],prompt=case[1],expected=case[2],settings=task['settings'],timestamp=now(),fingerprint=fingerprint(task),hardware=hardware(),trial=task.get('trial',0),case_id=fingerprint(list(case)),difficulty=DIFFICULTY.get(fingerprint(list(case)),'legacy/custom'),verification='incomplete',version=VERSION)
+                    record=dict(id=rid,job=jid,queue_index=i,order_seed=job.get('order_seed'),order_policy=job.get('order_policy','legacy'),model=task['model'],endpoint=task['endpoint'],category=case[0],prompt=case[1],expected=case[2],settings=task['settings'],timestamp=now(),fingerprint=fingerprint(task),hardware={},trial=task.get('trial',0),case_id=fingerprint(list(case)),difficulty=DIFFICULTY.get(fingerprint(list(case)),'legacy/custom'),verification='incomplete',version=VERSION)
                     try:
                         if not ep: raise ValueError('Endpoint missing')
+                        if local_measurement(ep): record['hardware']=hardware()
                         if ep.get('managed'):
                             from .managed import require_owned
                             require_owned(ep)
@@ -359,7 +369,7 @@ def run_queue(stop_worker=None):
                             from .adapters import ollama_runtime_version
                             record['runtime_version_before']=ollama_runtime_version(ep)
                         effective_settings={**task['settings'],**({'_legacy_openai':True} if evidence.get('legacy_openai') else {})}
-                        th=threading.Thread(target=sample,args=(stop,samples),daemon=True); th.start()
+                        th=start_sampler(ep,stop,samples)
                         if case[0]=='tool_execution': record.update(tool_test(ep,evidence['model'],case,effective_settings,cancelled))
                         elif case[0]=='agent_text':
                             from .agent import run_agent
@@ -391,7 +401,7 @@ def run_queue(stop_worker=None):
                     finally:
                         stop.set()
                         if th: th.join()
-                    record['telemetry']=summarize(list(samples)) if ep and urlparse(ep['url']).hostname in ('localhost','127.0.0.1','::1') else {'scope':'remote backend; local hardware telemetry not attributed'}
+                    record['telemetry']=summarize(list(samples)) if local_measurement(ep) else {'scope':'remote backend; local hardware telemetry not attributed'}
                     record['telemetry']['phase']='inference and scoring only; excludes runtime preparation and postflight'
                     with LOCK:
                         if cancelled():
