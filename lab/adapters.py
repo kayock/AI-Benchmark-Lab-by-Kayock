@@ -167,7 +167,9 @@ def inventory_v2(ep):
     if backend=='ollama':
         for m in result:
             try:
-                raw=post(ep,'/api/show',{'model':m['name']}); info=raw.get('model_info',{}); arch=info.get('general.architecture',m['architecture']); p=arch+'.' if arch else ''; conf=architecture(info); m.update(architecture=arch,architecture_config=conf,parameters=info.get('general.parameter_count',m['parameters']),license=raw.get('license'),tags=['tool-calling'] if 'tools' in raw.get('capabilities',[]) else [],max_context=info.get(p+'context_length'),backend_metadata=info); put('model',m['id'],m)
+                raw=post(ep,'/api/show',{'model':m['name']}); info=raw.get('model_info',{})
+                if not isinstance(info,dict): continue
+                conf=architecture(info); arch=conf.get('model_type') or m['architecture']; p=arch+'.' if isinstance(arch,str) else ''; m.update(architecture=arch,architecture_config=conf,parameters=info.get('general.parameter_count',m['parameters']),license=raw.get('license'),tags=['tool-calling'] if 'tools' in raw.get('capabilities',[]) else [],max_context=info.get(p+'context_length'),backend_metadata=info); put('model',m['id'],m)
             except (requests.RequestException,ValueError): pass
     return result
 

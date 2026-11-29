@@ -19,7 +19,8 @@ def strict_json(text):
         n=float(value)
         if not math.isfinite(n): raise ValueError('Nonfinite JSON value')
         return n
-    return json.loads(text,object_pairs_hook=pairs,parse_constant=invalid,parse_float=finite)
+    try: return json.loads(text,object_pairs_hook=pairs,parse_constant=invalid,parse_float=finite)
+    except RecursionError as exc: raise ValueError('JSON nesting exceeds limit') from exc
 
 def same_json(a,b):
     if type(a) is not type(b): return False
@@ -42,7 +43,7 @@ def score(case,answer):
     if expected is None: return None,'Subjective; no automatic score assigned.'
     if cat in ('json','tools') or expected.startswith(('[','{')):
         try: ok=same_json(strict_json(answer),strict_json(expected))
-        except ValueError: ok=False
+        except (ValueError,RecursionError): ok=False
     else: ok=answer.strip().casefold()==expected.casefold()
     return int(ok),'Exact normalized answer or parsed JSON comparison; expected '+expected
 

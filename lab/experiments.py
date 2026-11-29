@@ -1,6 +1,6 @@
 """Explicit fresh-process versus resident-process experiment, never OS cache eviction."""
 from . import core, managed
-from .bench import infer, tool_turn_complete
+from .bench import infer, tool_turn_complete, completion_verified
 from .adapters import prepare, after
 from .version import VERSION
 
@@ -25,7 +25,7 @@ def cold_warm(model,settings,gpu_layers,port,prompt,cancel=lambda:False):
             if cancel(): raise InterruptedError('Experiment cancelled')
             readback=after(ep,exact,settings,evidence)
             result['measurements'].append({'phase':phase,'runtime':readback,'result':measured,
-                'verified':bool(readback.get('verified')) and measured.get('reported_model')==exact and tool_turn_complete(measured,settings)})
+                'verified':bool(readback.get('verified')) and measured.get('reported_model')==exact and completion_verified(measured,settings,'llamacpp')})
         result['status']='completed' if all(m['verified'] for m in result['measurements']) else 'incomplete'
     except InterruptedError as exc:
         result.update(status='cancelled',error=str(exc))
@@ -40,7 +40,7 @@ def cold_warm(model,settings,gpu_layers,port,prompt,cancel=lambda:False):
 def ollama_residency(ep,model,settings,prompt,allow_unload=False,cancel=lambda:False):
     """Measure nonresident versus resident requests; never unload unrelated tags."""
     import time
-    from .adapters import kind, CONTROLS
+    from .adapters import kind, valid_ollama_digest
     if kind(ep)!='ollama' or ep.get('type')!='ollama': raise ValueError('Ollama endpoint required')
     if not isinstance(model,str) or not model or len(model)>512: raise ValueError('Exact model tag required')
     if not isinstance(prompt,str) or not prompt.strip() or len(prompt)>100000: raise ValueError('Invalid experiment prompt')
@@ -62,7 +62,7 @@ def ollama_residency(ep,model,settings,prompt,allow_unload=False,cancel=lambda:F
     try:
         entry=exact(inventory('/api/tags'))
         digest=entry.get('digest') if entry else None
-        if not isinstance(digest,str) or not digest: raise ValueError('Exact installed model with digest required')
+        if not valid_ollama_digest(digest): raise ValueError('Exact installed model with digest required')
         result['digest']=digest
         def resident():
             entries=inventory('/api/ps')
@@ -93,7 +93,7 @@ def ollama_residency(ep,model,settings,prompt,allow_unload=False,cancel=lambda:F
             checkpoint()
             post_state=resident()
             current=exact(inventory('/api/tags'))
-            verified=bool(post_state and current and current.get('digest')==digest and post_state.get('context_length')==settings.get('context',4096) and measured.get('reported_model')==model and tool_turn_complete(measured,settings))
+            verified=bool(post_state and current and current.get('digest')==digest and post_state.get('context_length')==settings.get('context',4096) and measured.get('reported_model')==model and completion_verified(measured,settings,'ollama'))
             result['measurements'].append({'phase':phase,'before':pre,'after':post_state,'result':measured,'verified':verified})
             if not verified: break
         result['status']='completed' if len(result['measurements'])==2 and all(m['verified'] for m in result['measurements']) else 'incomplete'
@@ -189,7 +189,7 @@ def backend_residency(ep,model,settings,prompt,cancel=lambda:False):
             measured=infer(ep,exact,prompt,settings,cancel)
             checkpoint()
             after_state=readback()
-            verified=after_state==baseline and measured.get('reported_model')==exact and tool_turn_complete(measured,settings)
+            verified=after_state==baseline and measured.get('reported_model')==exact and (completion_verified(measured,settings,backend) if backend=='llamacpp' else tool_turn_complete(measured,settings))
             result['measurements'].append({'phase':phase,'before':before,'after':after_state,'result':measured,'verified':verified})
             if not verified: break
         result['status']='completed' if len(result['measurements'])==2 and all(m['verified'] for m in result['measurements']) else 'incomplete'

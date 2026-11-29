@@ -4,7 +4,7 @@ from lab.experiments import ollama_residency
 
 EP={'id':'ollama','type':'ollama','url':'http://127.0.0.1:11434'}
 MODEL='fixture:latest'
-ENTRY={'name':MODEL,'digest':'abc','context_length':4096}
+ENTRY={'name':MODEL,'digest':'a'*64,'context_length':4096}
 SETTINGS={'context':4096,'max_tokens':32}
 MEASURED={'reported_model':MODEL,'finish_reason':'stop','completion_tokens':4}
 
