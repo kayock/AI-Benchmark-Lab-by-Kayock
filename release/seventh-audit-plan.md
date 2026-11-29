@@ -89,4 +89,7 @@ CI 46224198857 passed the local scan correction; Windows 3.12 confirmed 520 pass
 ## Batch 24
 CI 46224413939 passed the portable download filename repair. Consolidate identical strict JSON and SHA-256 digest validators into a dependency-free shared module, retaining all four existing import names and exact acceptance/rejection semantics. Add 17 regression cases covering strict JSON, valid inputs, digest forms and compatibility aliases. No measurement or scoring revision change because behavior is unchanged. CI and archive inclusion pending.
 
+## Batch 24 correction
+CI 46224589051 failed one nesting regression on each Python 3.12 matrix (550 passed each); Python 3.10 and ancillary jobs passed. Python decoder recursion thresholds are version dependent. Explicitly reject container nesting beyond 128 levels using iterative depth-first traversal with depth-bounded auxiliary memory; retain decoder recursion-error handling and all strict JSON checks. Add boundary and wide-input regressions. This is a deliberate new input limit affecting both metadata and benchmark scoring; ordinary shallow documents retain behavior. Corrective CI pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.

@@ -22,3 +22,17 @@ def test_digest_validation_consistency(digest,valid):
 def test_compatibility_names_share_implementation():
     assert bench.strict_json is network.strict_metadata_json is validation.strict_json
     assert adapters.valid_ollama_digest is rankings.strong_digest is validation.valid_sha256_digest
+
+def test_explicit_json_depth_boundary():
+    limit=validation.MAX_JSON_DEPTH
+    for parse in (bench.strict_json,network.strict_metadata_json):
+        assert isinstance(parse('['*limit+'0'+']'*limit),list)
+        with pytest.raises(ValueError,match='nesting'):
+            parse('['*(limit+1)+'0'+']'*(limit+1))
+        assert isinstance(parse('{"x":'*limit+'null'+'}'*limit),dict)
+        with pytest.raises(ValueError,match='nesting'):
+            parse('{"x":'*(limit+1)+'null'+'}'*(limit+1))
+
+def test_wide_json_and_brackets_in_strings():
+    assert validation.strict_json('["'+('['*2000)+'"]')==['['*2000]
+    assert validation.strict_json('['+','.join(['0']*10000)+']')==[0]*10000
