@@ -35,13 +35,15 @@ def publish_scan(root,result,complete):
 def stat_identity(st):
     return (st.st_dev,st.st_ino,stat.S_IFMT(st.st_mode),st.st_size,st.st_mtime_ns,st.st_ctime_ns)
 
-def handle_matches(observed,expected):
-    # CRT fstat on Windows may omit volume/device identity and report
-    # different permission bits. Compare like-for-like path observations
-    # separately, and compare the handle's available identity evidence.
-    if os.name!='nt': return stat_identity(observed)==stat_identity(expected)
+def handle_matches(observed,expected,windows=None):
+    if windows is None: windows=os.name=='nt'
+    if not windows: return stat_identity(observed)==stat_identity(expected)
+    # Path and handle stat on Windows can expose different timestamp
+    # precision and creation/change-time semantics. Only compare common
+    # reliable fields across those interfaces; compare timestamps within
+    # the same interface before/after reading instead.
     if observed.st_ino and expected.st_ino and observed.st_ino!=expected.st_ino: return False
-    return (stat.S_IFMT(observed.st_mode),observed.st_size,observed.st_mtime_ns,observed.st_ctime_ns)==(stat.S_IFMT(expected.st_mode),expected.st_size,expected.st_mtime_ns,expected.st_ctime_ns)
+    return stat.S_ISREG(observed.st_mode) and stat.S_ISREG(expected.st_mode) and observed.st_size==expected.st_size
 
 def unchanged(path,original):
     try:
@@ -125,11 +127,12 @@ def _scan_local(directory, max_entries):
             flags=os.O_RDONLY|getattr(os,'O_BINARY',0)|getattr(os,'O_NOFOLLOW',0)|getattr(os,'O_NONBLOCK',0)
             fd=os.open(path,flags)
             with os.fdopen(fd,'rb') as f:
-                if not handle_matches(os.fstat(f.fileno()),expected):
+                opened=os.fstat(f.fileno())
+                if not handle_matches(opened,expected) or not unchanged(path,expected):
                     incomplete=True
                     continue
                 data=f.read(LIMIT)
-                if not handle_matches(os.fstat(f.fileno()),expected):
+                if stat_identity(os.fstat(f.fileno()))!=stat_identity(opened):
                     incomplete=True
                     continue
             info,metadata_complete=parse_prefix(data)

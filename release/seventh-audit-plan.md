@@ -80,4 +80,7 @@ CI 46223535022 passed Linux, installers, browser and package but both Windows py
 ## Batch 19 second correction
 CI 46223777020 still failed Windows: 3 failures on 3.12 and 1 on 3.10, all Linux and ancillary jobs passed. Directory membership changes were missed, consistent with deferred/cached Windows directory timestamps; intermittent file identity rejection also remains. Recheck bounded directory membership on complete scans and compare Windows handle evidence without requiring CRT volume or permission representation to match path stat. Preserve full path identity checks before and after reads. Add membership regression independent of directory timestamp detection. Corrective CI pending; exact cause of intermittent rejection is not yet proven.
 
+## Batch 19 third correction
+CI 46223960227 passed every job except Windows Python 3.12 (517 passed, two local discovery failures). Avoid cross-interface exact timestamp comparisons on Windows, where precision and creation/change-time representation can differ. Retain regular-file, size and available inode checks across interfaces; compare full handle identity against itself before/after reading, and full path identity against itself before/during/after reading. Add deterministic cross-interface precision regression. This is a targeted compatibility correction, not proof of the intermittent root cause until CI confirms. No inference settings changed.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.

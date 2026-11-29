@@ -88,3 +88,16 @@ def test_directory_membership_recheck_is_bounded(tmp_path):
     assert not local_models.same_directory_entries(tmp_path,{'b'})
     assert not local_models.same_directory_entries(tmp_path,set())
     assert not local_models.same_directory_entries(tmp_path,{'a','b'})
+
+def test_windows_cross_interface_stat_precision():
+    from types import SimpleNamespace
+    import stat
+    expected=SimpleNamespace(st_dev=1,st_ino=123,st_mode=stat.S_IFREG|0o600,st_size=5,st_mtime_ns=123456789,st_ctime_ns=987654321)
+    observed=SimpleNamespace(st_dev=0,st_ino=123,st_mode=stat.S_IFREG|0o666,st_size=5,st_mtime_ns=123456700,st_ctime_ns=987654300)
+    assert local_models.handle_matches(observed,expected,windows=True)
+    assert not local_models.handle_matches(observed,expected,windows=False)
+    observed.st_ino=124
+    assert not local_models.handle_matches(observed,expected,windows=True)
+    observed.st_ino=123
+    observed.st_size=6
+    assert not local_models.handle_matches(observed,expected,windows=True)
