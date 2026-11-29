@@ -94,8 +94,8 @@ def test_tool_allowlist(call):
 
 def test_actual_tool_execution():
     case=next(c for c in CASES_V2 if c[0]=='tool_execution'); a,b=map(int,re.search(r'sum of (\d+) and (\d+)',case[1]).groups())
-    first={'response':'','tool_calls':[{'id':'one','name':'add','arguments':json.dumps({'a':a,'b':b})}]}
-    with patch('lab.bench.infer',side_effect=[first,{'response':str(a+b)}]) as f:
+    first={'response':'','finish_reason':'tool_calls','tool_calls':[{'id':'one','name':'add','arguments':json.dumps({'a':a,'b':b})}]}
+    with patch('lab.bench.infer',side_effect=[first,{'response':str(a+b),'finish_reason':'stop'}]) as f:
         result=bench.tool_test({'type':'openai'},'fixture',case,{},lambda:False)
         assert result['score']==1 and result['tool_evidence']['executed']; assert f.call_args.args[3]['_tool_messages'][-1]['content']==str(a+b)
 
@@ -329,8 +329,8 @@ def test_dependent_tool_execution():
     case=next(c for c in CASES_V2 if c[1].startswith('Use the add tool to add '))
     a,b,c=map(int,re.findall(r'\d+',case[1]))
     def turn(x,y,i):
-        return {'response':'','tool_calls':[{'id':str(i),'name':'add','arguments':json.dumps({'a':x,'b':y})}]}
-    final={'response':str(a+b+c),'tool_calls':[]}
+        return {'response':'','finish_reason':'tool_calls','tool_calls':[{'id':str(i),'name':'add','arguments':json.dumps({'a':x,'b':y})}]}
+    final={'response':str(a+b+c),'finish_reason':'stop','tool_calls':[]}
     with patch('lab.bench.infer',side_effect=[turn(a,b,1),turn(a+b,c,2),final]) as f:
         result=bench.tool_test({'type':'openai'},'fixture',case,{},lambda:False)
         assert result['score']==1 and result['interaction_turns']==3
@@ -350,8 +350,8 @@ def test_tool_selection_and_recovery(operation,retry):
     x,y=map(int,re.findall(r'\d+',case[1]))
     a,b=(x,y) if operation=='multiply' else (y,x)
     def turn(i):
-        return {'response':'','tool_calls':[{'id':str(i),'name':operation,'arguments':json.dumps({'a':a,'b':b})}]}
-    final={'response':case[2],'tool_calls':[]}
+        return {'response':'','finish_reason':'tool_calls','tool_calls':[{'id':str(i),'name':operation,'arguments':json.dumps({'a':a,'b':b})}]}
+    final={'response':case[2],'finish_reason':'stop','tool_calls':[]}
     turns=[turn(1)]+([turn(2)] if retry else [])+[final]
     with patch('lab.bench.infer',side_effect=turns) as f:
         result=bench.tool_test({'type':'openai'},'fixture',case,{},lambda:False)

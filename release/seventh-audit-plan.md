@@ -27,6 +27,9 @@ Use bounded 8 KiB reads for HTTP chunked transfer framing, retaining byte reads 
 Correct explicit case-sensitive scoring and qualify each inference turn against its own token budget, requiring exact reported model identity on every turn. Record explicit measurement/scoring revisions, isolate comparison cohorts and exclude mixed-revision groups, preserve historical records and include revision fields in CSV. CI 46213169927 failed one existing HTTP queue test in each backend matrix environment because its simulated responses omitted the newly mandatory model identity. Windows 3.12 reported 400 passed, one failed. Answer-key review and stricter tool-specific completion semantics remain open.
 
 ## Batch 4 — fixture qualification correction
-Provide exact model identity in the real HTTP test fixture's successful response events, matching the protocol evidence the production qualifier requires. Keep the original concurrency/verification assertions and the new missing-identity rejection tests intact. CI pending.
+Provide exact model identity in the real HTTP test fixture's successful response events, matching the protocol evidence the production qualifier requires. Keep the original concurrency/verification assertions and the new missing-identity rejection tests intact. CI 46213436483 passed all eleven jobs; Ubuntu 3.12 reported 401 passed.
+
+## Batch 5
+Distinguish OpenAI tool-call completion, Ollama stop semantics, ordinary final answers and explicit native LM Studio terminal evidence. Preserve individual tool-call evidence in turn metrics. Correct existing simulated tool responses to supply protocol finish reasons; add completion matrix and aggregation regression cases. CI pending. Full answer-key audit remains open.
 
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.

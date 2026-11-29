@@ -12,7 +12,7 @@ def test_explicit_case_scoring(prompt,expected,answer,ok):
     assert bench.score(('instruction',prompt,expected),answer)[0]==ok
 
 def turn(tokens=7,model='m',reason='stop'):
-    return {'completion_tokens':tokens,'reported_model':model,'finish_reason':reason}
+    return {'completion_tokens':tokens,'reported_model':model,'finish_reason':reason,'tool_calls':[{'id':'x'}] if reason=='tool_calls' else []}
 
 def test_each_request_has_its_own_token_limit():
     record={**turn(14),'interaction_turns':2,'turn_metrics':[turn(reason='tool_calls'),turn()]}
