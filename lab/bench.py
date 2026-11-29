@@ -2,7 +2,7 @@ import re, statistics, math
 from .core import *
 from .version import VERSION
 MEASUREMENT_REVISION='seventh-v1'
-SCORING_REVISION='explicit-case-v1'
+SCORING_REVISION='exact-identifier-v2'
 from .adapters import kind, prepare, after, telemetry, lm_native_infer, unload_owned_lm_instance
 from .suite import CASES_V2, DIFFICULTY
 from .upgrade import hardware_key
@@ -46,7 +46,10 @@ def score(case,answer):
     if cat in ('json','tools') or expected.startswith(('[','{')):
         try: ok=same_json(strict_json(answer),strict_json(expected))
         except (ValueError,RecursionError): ok=False
-    elif re.search(r'\b(?:uppercase|lowercase|upper-case|lower-case|case-sensitive|capital letters|small letters)\b',prompt,re.I):
+    elif (re.search(r'\b(?:uppercase|lowercase|upper-case|lower-case|case-sensitive|capital letters|small letters)\b',prompt,re.I)
+          or cat=='context' and re.search(r'\b(?:identifier|code)\b',prompt,re.I)
+          or cat=='debugging' and re.search(r'\b(?:exception class|class name)\b',prompt,re.I)
+          or cat=='factual' and re.search(r'\bchemical symbol\b',prompt,re.I)):
         ok=answer.strip()==expected
     else: ok=answer.strip().casefold()==expected.casefold()
     return int(ok),'Exact normalized answer or parsed JSON comparison; expected '+expected

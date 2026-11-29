@@ -30,6 +30,9 @@ Correct explicit case-sensitive scoring and qualify each inference turn against 
 Provide exact model identity in the real HTTP test fixture's successful response events, matching the protocol evidence the production qualifier requires. Keep the original concurrency/verification assertions and the new missing-identity rejection tests intact. CI 46213436483 passed all eleven jobs; Ubuntu 3.12 reported 401 passed.
 
 ## Batch 5
-Distinguish OpenAI tool-call completion, Ollama stop semantics, ordinary final answers and explicit native LM Studio terminal evidence. Preserve individual tool-call evidence in turn metrics. Correct existing simulated tool responses to supply protocol finish reasons; add completion matrix and aggregation regression cases. CI pending. Full answer-key audit remains open.
+Distinguish OpenAI tool-call completion, Ollama stop semantics, ordinary final answers and explicit native LM Studio terminal evidence. Preserve individual tool-call evidence in turn metrics. Correct existing simulated tool responses to supply protocol finish reasons; add completion matrix and aggregation regression cases. CI 46213828477 passed; Ubuntu 3.12 reported 412 passing tests. Full answer-key audit remains open.
+
+## Batch 6
+Make context identifiers/codes, Python exception class names and chemical symbols case-sensitive; advance scoring revision to exact-identifier-v2. Add independent arithmetic, cache simulation, Python behavior, scheduling, generated math/tool and restricted expression reference oracles. No wrong curated key established in this review; the full generated coding, synthesis and agent answer-key audit remains open. CI pending.
 
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.
