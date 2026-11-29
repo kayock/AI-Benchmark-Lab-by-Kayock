@@ -59,6 +59,14 @@ jobs:
       - name: Audit installed runtime dependencies
         timeout-minutes: 5
         run: python scripts/audit_dependencies.py .venv/.lab-install-complete
+      - name: Collect and verify candidate dependency wheel lock
+        timeout-minutes: 5
+        run: python scripts/collect_wheel_lock.py .venv/.lab-install-complete candidate-wheel-lock.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-wheel-lock-${{ matrix.os }}-${{ matrix.python }}
+          path: candidate-wheel-lock.txt
+          if-no-files-found: error
   package:
     runs-on: ubuntu-latest
     steps:

@@ -134,4 +134,7 @@ CI 46231799669 passed the bootstrap vulnerability remediation, including all con
 ## Batch 39
 CI 46231980048 passed the actual interpreter matrix correction. Verify SHA-256 hashes recorded for installed distribution files on fresh install and installer rerun; reject missing file inventories, unsupported hash algorithms, out-of-environment paths and mismatches. Stream files in bounded chunks. Add three isolated tampering and inventory regressions. Wheel RECORD metadata is not an independent trust anchor; unhashed files are excluded and a complete wheel artifact hash lock remains outstanding. CI pending.
 
+## Batch 40
+CI 46232525051 passed installed RECORD verification. Collect actual wheel hashes from the verified package inventory in every installer matrix, reject missing/unexpected/duplicate wheels, and exercise pip --require-hashes against the downloaded wheel set without network access. Upload candidate lock artifacts and print hashes for review. Add five regression cases. These candidate locks are not yet trusted release inputs: the next stage must reconcile and commit them, then use them for fresh installation. No dependency versions or local installation behavior changed. CI pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.
