@@ -62,4 +62,7 @@ Batch 13 CI 46221445543 passed; Ubuntu 3.12 reported 471 passing tests. Reject i
 ## Batch 15
 Batch 14 CI 46221720338 passed. Bound repository file listings to 20,000 entries, reject malformed listings, validate shard numbering without allocating advertised-count lists, suppress direct download links for incomplete sets, reject aggregate size overflow, and reuse repository-level metadata. Add 13 regression cases. Oversized repositories are skipped rather than partially cataloged; this is a deliberate discovery limit, not a download size restriction. CI pending.
 
+## Batch 15 correction
+CI 46222426699 failed to compile lab/upgrade.py at line 199: the previous edit truncated the shard regex at its end anchor due to replacement-string interpolation. Restore the exact complete regex using literal line replacement and verify the resulting source line. Retain all shard validation regressions. Corrective CI pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.

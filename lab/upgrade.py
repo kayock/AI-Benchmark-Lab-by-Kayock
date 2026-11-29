@@ -196,7 +196,7 @@ def group_shards(repo,detail,config=None):
     tags=[t for t in tags if isinstance(t,str)] if isinstance(tags,list) else []
     timestamp=now()
     for f in siblings:
-        name=f['rfilename']; match=re.search(r'-(\d{5})-of-(\d{5})\.gguf
+        name=f['rfilename']; match=re.search(r'-(\d{5})-of-(\d{5})\.gguf$',name,re.I)
         if not name.lower().endswith('.gguf') or 'mmproj' in name.lower().split('/')[-1]: continue
         key=name[:match.start()]+'.gguf' if match else name
         groups.setdefault(key,[]).append((f,int(match[1]) if match else 1,int(match[2]) if match else 1))
