@@ -27,9 +27,16 @@ def publish_scan(root,result,complete):
         c.executemany('INSERT OR REPLACE INTO records VALUES(?,?,?)',
                       [('model',m['id'],encode_record(m)) for m in result])
         if complete:
-            for row in c.execute("SELECT id,body FROM records WHERE kind='model'").fetchall():
+            # Select only local records for this scan root. CASE guards
+            # extraction against malformed legacy JSON without deleting it.
+            candidates=c.execute("""SELECT id,body FROM records WHERE kind='model'
+                AND CASE WHEN json_valid(body) THEN
+                    json_extract(body,'$.source')='local-gguf'
+                    AND json_extract(body,'$.local_directory')=?
+                ELSE 0 END""",(str(root),)).fetchall()
+            for row in candidates:
                 old=json.loads(row['body'])
-                if old.get('source')=='local-gguf' and old.get('local_directory')==str(root) and old.get('local_present') and row['id'] not in ids:
+                if old.get('local_present') and row['id'] not in ids:
                     old.update(local_present=False,local_missing=now())
                     c.execute("UPDATE records SET body=? WHERE kind='model' AND id=?",(encode_record(old),row['id']))
 

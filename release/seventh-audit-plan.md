@@ -173,4 +173,7 @@ CI 46236960507 passed evidence packaging. Final installer review found that pip 
 ## Batch 52
 CI 46237306240 passed exact lock enforcement. Consolidate regular GGUF scan identity on the existing shared file_identity path/handle helpers, including native Windows volume and file index evidence with consistent timestamps. Keep ordinary directory stat and membership rechecks. Reject handle identity failures as incomplete scans rather than publishing them as metadata parse errors. Retain the legacy handle_matches helper for compatibility; production scans now compare normalized identities directly. Add two regressions for same-size wrong handle identity and reparse refusal. Windows CI must qualify the stricter path/handle comparison; filesystem races are not eliminated and this is not content hashing. CI pending.
 
+## Batch 53
+CI 46245500520 passed shared filesystem identity qualification. Restrict local absence reconciliation to records matching the explicit root and source via guarded SQLite JSON extraction; preserve unrelated and malformed legacy records without Python decoding. Retain the existing atomic transaction and legacy truthiness semantics for local_present. Add two regressions for malformed and unrelated record preservation and decode-count reduction. SQLite still examines model rows and materializes matching records; no indexed or constant-memory catalog claim is made. CI pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.
