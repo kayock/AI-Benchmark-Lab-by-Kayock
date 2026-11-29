@@ -113,4 +113,7 @@ CI 46228298082 passed all four backend and installer matrices and package; brows
 ## Batch 32
 CI 46229157411 passed the browser correction. Coalesce simultaneous stored catalog reads, permit explicit fresh reads after mutations, and refresh only the downloaded model in search results instead of replacing the search catalog. Deduplicate completed-transfer refreshes and retain download status generation guards. Add two Chromium fixture regressions. CI pending; background refresh after a completed transfer is intentionally once per transfer unless the request fails, and manual refresh remains available.
 
+## Batch 33
+CI 46229322673 passed batch 32. Extract existing dashboard CSS and JavaScript verbatim into separate source assets, serve only the two explicit asset paths through the existing local guard, and revalidate browser cache after updates. Existing package allowlist already includes CSS/JS. Extend actual installer/archive smoke to fetch and compare asset bytes and add an isolated API regression for content types, local guard and unknown assets. No intended UI behavior change. Inline event attributes remain for compatibility; deeper modularization remains open. CI pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.

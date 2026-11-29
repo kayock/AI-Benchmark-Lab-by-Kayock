@@ -28,7 +28,11 @@ with tempfile.TemporaryDirectory() as data:
         else: raise RuntimeError('Installed application did not become ready')
         with urllib.request.urlopen(f'http://127.0.0.1:{port}/api/diagnostics',timeout=5) as r:
             assert json.load(r)['database_counts']['endpoint']==3
-        print('Installed application startup and diagnostics passed')
+        for asset,media_type in [('dashboard.css','text/css'),('dashboard.js','text/javascript')]:
+            with urllib.request.urlopen(f'http://127.0.0.1:{port}/static/{asset}',timeout=5) as r:
+                assert r.headers.get_content_type()==media_type
+                assert r.read()==(ROOT/'static'/asset).read_bytes()
+        print('Installed application startup, diagnostics and dashboard assets passed')
         stop=['cmd.exe','/d','/c','stop.bat'] if windows else ['sh','stop.sh']
         subprocess.run(stop,cwd=ROOT,env=env,check=True,timeout=15)
         assert proc.wait(timeout=30)==0

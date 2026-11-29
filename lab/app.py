@@ -58,8 +58,16 @@ async def local_guard(request:Request,call_next):
     return await call_next(request)
 @app.exception_handler(requests.RequestException)
 async def network_error(request,exc): return JSONResponse({'detail':str(exc)},502)
+STATIC_DIR=Path(__file__).resolve().parent.parent/'static'
+
 @app.get('/')
-def index(): return FileResponse(Path(__file__).resolve().parent.parent/'static/index.html')
+def index(): return FileResponse(STATIC_DIR/'index.html',headers={'Cache-Control':'no-cache'})
+
+@app.get('/static/dashboard.css',include_in_schema=False)
+def dashboard_css(): return FileResponse(STATIC_DIR/'dashboard.css',media_type='text/css',headers={'Cache-Control':'no-cache'})
+
+@app.get('/static/dashboard.js',include_in_schema=False)
+def dashboard_js(): return FileResponse(STATIC_DIR/'dashboard.js',media_type='text/javascript',headers={'Cache-Control':'no-cache'})
 @app.get('/api/hardware')
 def hw():
     h=hardware(); put('hardware',fingerprint({'cpu':h['cpu'],'gpus':[g['id'] for g in h['gpus']]}),h); return h
