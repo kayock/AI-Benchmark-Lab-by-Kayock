@@ -8,6 +8,7 @@ import stat
 from pathlib import Path
 from .core import fingerprint, now, transaction, encode_record
 from .gguf import LIMIT, parse_prefix, architecture
+from .file_identity import handle_stat, path_stat
 
 SHARD=re.compile(r'-(\d{5})-of-(\d{5})\.gguf$',re.I)
 
@@ -47,8 +48,8 @@ def handle_matches(observed,expected,windows=None):
 
 def unchanged(path,original):
     try:
-        return path.resolve(strict=True)==path and stat_identity(path.lstat())==stat_identity(original)
-    except (OSError,RuntimeError):
+        return path.resolve(strict=True)==path and stat_identity(path_stat(path) if stat.S_ISREG(original.st_mode) else path.lstat())==stat_identity(original)
+    except (OSError,RuntimeError,ValueError):
         return False
 
 def same_directory_entries(path,expected):
@@ -103,10 +104,14 @@ def _scan_local(directory, max_entries):
                         p=Path(entry.path)
                         st=p.lstat()
                         if not stat.S_ISREG(st.st_mode): continue
+                        st=path_stat(p)
+                        if not stat.S_ISREG(st.st_mode):
+                            incomplete=True
+                            continue
                         match=SHARD.search(name)
                         key=str(p.with_name(name[:match.start()]+'.gguf')) if match else str(p)
                         groups.setdefault(key,[]).append((int(match[1]) if match else 1,int(match[2]) if match else 1,p,st))
-                    except OSError:
+                    except (OSError,ValueError):
                         incomplete=True
             directories.append((base,before,names))
             pending.extend(sorted(children,reverse=True))
@@ -127,18 +132,19 @@ def _scan_local(directory, max_entries):
             flags=os.O_RDONLY|getattr(os,'O_BINARY',0)|getattr(os,'O_NOFOLLOW',0)|getattr(os,'O_NONBLOCK',0)
             fd=os.open(path,flags)
             with os.fdopen(fd,'rb') as f:
-                opened=os.fstat(f.fileno())
-                if not handle_matches(opened,expected) or not unchanged(path,expected):
+                opened=handle_stat(f.fileno())
+                if stat_identity(opened)!=stat_identity(expected) or not unchanged(path,expected):
                     incomplete=True
                     continue
                 data=f.read(LIMIT)
-                if stat_identity(os.fstat(f.fileno()))!=stat_identity(opened):
+                if stat_identity(handle_stat(f.fileno()))!=stat_identity(opened):
                     incomplete=True
                     continue
-            info,metadata_complete=parse_prefix(data)
-        except OSError:
+        except (OSError,ValueError):
             incomplete=True
             continue
+        try:
+            info,metadata_complete=parse_prefix(data)
         except (ValueError,EOFError) as exc:
             error=str(exc)
         if any(not unchanged(p,st) for _,_,p,st in parts):
