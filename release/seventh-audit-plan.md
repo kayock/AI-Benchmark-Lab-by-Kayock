@@ -21,6 +21,9 @@ Target: v0.8.7 engineering preview, only after qualification. No local installat
 Implemented generation-scoped in-memory cancellation checks for the queue worker. Persisted transition state and epoch remain unchanged; pause/resume cannot reactivate an old execution. Added tests for database-free checks, generation isolation and failed persistence. CI 46212527360 passed all eleven jobs; Ubuntu 3.12 reported 386 tests passed.
 
 ## Batch 2
-Use bounded 8 KiB reads for HTTP chunked transfer framing, retaining byte reads for non-chunked framing to avoid delaying partial responses. Check cancellation between lines within a chunk. Add real HTTP first-event-before-completion tests for both framing modes, chunk-size bound and cancellation checks. CI pending; throughput improvements not yet measured. Socket read timeouts remain unchanged, and blocked reads are not interruptible by checkpoints.
+Use bounded 8 KiB reads for HTTP chunked transfer framing, retaining byte reads for non-chunked framing to avoid delaying partial responses. Check cancellation between lines within a chunk. Add real HTTP first-event-before-completion tests for both framing modes, chunk-size bound and cancellation checks. CI 46212731846 passed all eleven jobs; Ubuntu 3.12 reported 390 passing tests. Throughput improvements not yet measured. Socket read timeouts remain unchanged, and blocked reads are not interruptible by checkpoints.
+
+## Batch 3
+Correct explicit case-sensitive scoring and qualify each inference turn against its own token budget, requiring exact reported model identity on every turn. Record explicit measurement/scoring revisions, isolate comparison cohorts and exclude mixed-revision groups, preserve historical records and include revision fields in CSV. CI pending. Answer-key review and stricter tool-specific completion semantics remain open.
 
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.

@@ -1,6 +1,8 @@
 import re, statistics, math
 from .core import *
 from .version import VERSION
+MEASUREMENT_REVISION='seventh-v1'
+SCORING_REVISION='explicit-case-v1'
 from .adapters import kind, prepare, after, telemetry, lm_native_infer, unload_owned_lm_instance
 from .suite import CASES_V2, DIFFICULTY
 from .upgrade import hardware_key
@@ -44,6 +46,8 @@ def score(case,answer):
     if cat in ('json','tools') or expected.startswith(('[','{')):
         try: ok=same_json(strict_json(answer),strict_json(expected))
         except (ValueError,RecursionError): ok=False
+    elif re.search(r'\b(?:uppercase|lowercase|upper-case|lower-case|case-sensitive|capital letters|small letters)\b',prompt,re.I):
+        ok=answer.strip()==expected
     else: ok=answer.strip().casefold()==expected.casefold()
     return int(ok),'Exact normalized answer or parsed JSON comparison; expected '+expected
 
@@ -76,6 +80,20 @@ def completion_verified(turn,settings,backend):
     reason=turn.get('finish_reason')
     if reason not in ('stop','tool_calls','function_call'): return False
     return tool_turn_complete(turn,settings)
+
+def interaction_verified(record,settings,backend,exact_model):
+    """Validate individual requests, not aggregate interaction token counts."""
+    turns=record.get('turn_metrics')
+    if turns is None:
+        turns=[record]
+    elif (not isinstance(turns,list) or not turns or
+          type(record.get('interaction_turns')) is not int or
+          len(turns)!=record['interaction_turns']):
+        return False
+    return (isinstance(exact_model,str) and bool(exact_model) and
+            record.get('reported_model')==exact_model and
+            all(isinstance(turn,dict) and turn.get('reported_model')==exact_model
+                and completion_verified(turn,settings,backend) for turn in turns))
 
 def stream_object(value,label):
     if not isinstance(value,dict): raise ValueError('Invalid '+label+' object')
@@ -379,7 +397,7 @@ def run_queue(stop_worker=None):
                     if previous:
                         archive_failed_run(rid)
                     ep=get('endpoint',task['endpoint']); case=tuple(task['case']); samples=[]; stop=threading.Event(); th=None
-                    record=dict(id=rid,job=jid,queue_index=i,order_seed=job.get('order_seed'),order_policy=job.get('order_policy','legacy'),model=task['model'],endpoint=task['endpoint'],category=case[0],prompt=case[1],expected=case[2],settings=task['settings'],timestamp=now(),fingerprint=fingerprint(task),hardware={},trial=task.get('trial',0),case_id=fingerprint(list(case)),difficulty=DIFFICULTY.get(fingerprint(list(case)),'legacy/custom'),verification='incomplete',version=VERSION)
+                    record=dict(id=rid,job=jid,queue_index=i,order_seed=job.get('order_seed'),order_policy=job.get('order_policy','legacy'),model=task['model'],endpoint=task['endpoint'],category=case[0],prompt=case[1],expected=case[2],settings=task['settings'],timestamp=now(),fingerprint=fingerprint(task),hardware={},trial=task.get('trial',0),case_id=fingerprint(list(case)),difficulty=DIFFICULTY.get(fingerprint(list(case)),'legacy/custom'),verification='incomplete',version=VERSION,measurement_revision=MEASUREMENT_REVISION,scoring_revision=SCORING_REVISION)
                     try:
                         if not ep: raise ValueError('Endpoint missing')
                         if local_measurement(ep): record['hardware']=hardware()
@@ -435,7 +453,7 @@ def run_queue(stop_worker=None):
                             raise ValueError('Backend returned unexpected model identity')
                         record['model_revision_evidence']={'model_path':evidence.get('model_path'),'digest':evidence.get('content_identity',{}).get('digest') or evidence.get('readback',{}).get('digest'),'digest_scheme':evidence.get('content_identity',{}).get('digest_scheme'),'variant':evidence.get('variant'),'size':evidence.get('model_size'),'build_info':evidence.get('build_info')}
                         if cancelled(): raise InterruptedError()
-                        record['status']='success'; record['verification']='verified' if evidence['verified'] and urlparse(ep['url']).hostname in ('localhost','127.0.0.1','::1') and completion_verified(record,task['settings'],kind(ep)) and all(completion_verified(t,task['settings'],kind(ep)) for t in (record.get('turn_metrics') or [record])) else 'incomplete'
+                        record['status']='success'; record['verification']='verified' if evidence['verified'] and urlparse(ep['url']).hostname in ('localhost','127.0.0.1','::1') and interaction_verified(record,task['settings'],kind(ep),evidence['model']) else 'incomplete'
                     except InterruptedError:
                         record.update(id=rid+':attempt:'+str(uuid.uuid4()),status='interrupted',verification='incomplete',error='Paused, cancelled or application stopped; retry on resume',score=None)
                         put('attempt',record['id'],record); break
