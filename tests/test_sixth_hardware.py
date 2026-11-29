@@ -3,18 +3,16 @@ from lab import core
 
 def test_production_hardware_reconciles_pci(tmp_path):
     root=tmp_path/'drm'; root.mkdir()
-    for i,slot in enumerate(('0000:01:00.0','0000:02:00.0')):
-        device=tmp_path/slot; device.mkdir()
-        (device/'vendor').write_text('0x10de')
+    for i in range(2):
         card=root/f'card{i}'; card.mkdir()
         # Redirect the device path without requiring symlink privileges on Windows.
         (card/'device').mkdir()
         (card/'device'/'vendor').write_text('0x10de')
-    from pathlib import Path
+    from pathlib import Path, PurePosixPath
     original_resolve=Path.resolve
     def resolve(p,*a,**kw):
         if p.name=='device' and p.parent.parent==root:
-            return tmp_path/('0000:01:00.0' if p.parent.name=='card0' else '0000:02:00.0')
+            return PurePosixPath('/fixture/0000:01:00.0' if p.parent.name=='card0' else '/fixture/0000:02:00.0')
         return original_resolve(p,*a,**kw)
     original_glob=Path.glob
     def glob(p,pattern):
