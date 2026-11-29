@@ -184,11 +184,16 @@ def gpu_snapshot(include_inventory=True):
                 # Without complete PCI evidence, avoid double-counting an ambiguous adapter.
                 if nvidia and (identity is None or any(pci_identity(g.get('pci_bus_id')) is None for g in nvidia)): continue
             def read(f):
-                try: return int((d/f).read_text())
+                try:
+                    value=int((d/f).read_text())
+                    return value if 0<=value<=2**63-1 else None
                 except (OSError,ValueError): return None
             total=read('mem_info_vram_total'); used=read('mem_info_vram_used')
+            if total is not None and used is not None and used>total: used=None
+            utilization=read('gpu_busy_percent')
+            if utilization is not None and utilization>100: utilization=None
             scope=gpu_memory_scope(v,total,gtt_total=read('mem_info_gtt_total'))
-            gpus.append(dict(id=str(d.resolve()),name={'0x1002':'AMD','0x8086':'Intel','0x10de':'NVIDIA'}.get(v,v)+' '+p.name,total_mib=total/1048576 if total is not None else None,used_mib=used/1048576 if used is not None else None,free_mib=(total-used)/1048576 if total is not None and used is not None else None,utilization=read('gpu_busy_percent'),source='sysfs',memory_scope=scope,shared_memory=scope=='possibly-shared'))
+            gpus.append(dict(id=str(d.resolve()),name={'0x1002':'AMD','0x8086':'Intel','0x10de':'NVIDIA'}.get(v,v)+' '+p.name,total_mib=total/1048576 if total is not None else None,used_mib=used/1048576 if used is not None else None,free_mib=(total-used)/1048576 if total is not None and used is not None else None,utilization=utilization,source='sysfs',memory_scope=scope,shared_memory=scope=='possibly-shared'))
     elif include_inventory and platform.system()=='Windows':
         out=command(['powershell','-NoProfile','-Command','Get-CimInstance Win32_VideoController | Select-Object Name,PNPDeviceID | ConvertTo-Json -Compress'])
         if out:

@@ -65,11 +65,30 @@ def hybrid_layer_plan(weights, kv, layers, capacities, ram, reserve, placement):
             return {'gpu':allocation,'cpu_bytes':cpu,'cpu_layers':remaining}
     return None
 
+def valid_capacity(value,maximum=2**63-1):
+    return type(value) in (int,float) and 0<=value<=maximum
+
+def model_context_limit(model,config):
+    for value in (model.get('max_context'),config.get('max_position_embeddings')):
+        if type(value) is int and 0<value<=2**63-1: return value
+    return None
+
 def estimate(m,h,context=4096,precision='f16',placement='gpu',fallback=None):
     kv=kv_bytes(m,context,precision); source='architecture estimate' if kv is not None else 'manual assumption' if fallback is not None else 'unknown'; kv=kv if kv is not None else fallback
-    size=m.get('size'); devices=[g for g in h['gpus'] if g.get('free_mib') is not None and not g.get('shared_memory') and not g.get('integrated')]; free=[max(0,int(g['free_mib']*2**20)) for g in devices]; ram=h['ram_free']; reserve=512*2**20
+    size=m.get('size')
+    def dedicated(g):
+        return not g.get('shared_memory') and not g.get('integrated')
+    def usable(g):
+        free=g.get('free_mib'); total=g.get('total_mib')
+        return valid_capacity(free,(2**63-1)/2**20) and (total is None or valid_capacity(total,(2**63-1)/2**20) and free<=total)
+    devices=[g for g in h['gpus'] if dedicated(g) and usable(g)]
+    free=[int(g['free_mib']*2**20) for g in devices]
+    ram=h.get('ram_free')
+    ram_known=valid_capacity(ram) and (h.get('ram_total') is None or valid_capacity(h['ram_total']) and ram<=h['ram_total'])
+    ram=ram if ram_known else None
+    reserve=512*2**20
     need=None; label='Compatibility unknown'; plan=[]; split=None; hybrid=None; cfg=m.get('architecture_config') or {}; cfg=cfg if isinstance(cfg,dict) else {}; cfg=cfg.get('text_config',cfg); cfg=cfg if isinstance(cfg,dict) else {}
-    if type(size) in (int,float) and 0<size<=2**63-1 and type(kv) in (int,float) and 0<=kv<=2**63-1 and not m.get('incomplete_shards') and not (m.get('sharded') and not m.get('files')):
+    if ram_known and valid_capacity(size) and size>0 and valid_capacity(kv) and not m.get('incomplete_shards') and not (m.get('sharded') and not m.get('files')):
         weights=math.ceil(size*1.1); gpu_kv=kv if placement=='gpu' else 0; cpu_kv=kv-gpu_kv; need=weights+kv+reserve
         capacities=[max(0,x-reserve) for x in free]; required=weights+gpu_kv
         if ram>=cpu_kv+reserve and any(x>=required for x in capacities): label='Full GPU compatible'; plan=[required if i==next(j for j,x in enumerate(capacities) if x>=required) else 0 for i in range(len(free))]
@@ -80,9 +99,9 @@ def estimate(m,h,context=4096,precision='f16',placement='gpu',fallback=None):
             if ram>=need and (not capacities or not sum(capacities)): label='CPU compatible'
             elif capacities and (hybrid:=hybrid_layer_plan(weights,kv,cfg.get('num_hidden_layers'),capacities,ram,reserve,placement)) is not None: label='Hybrid CPU/GPU compatible'; plan=hybrid['gpu']
             elif ram>=need: label='CPU compatible'
-            elif not any(g.get('free_mib') is None for g in h['gpus']): label='Insufficient resources'
-    cfg=m.get('architecture_config') or {}; cfg=cfg if isinstance(cfg,dict) else {}; cfg=cfg.get('text_config',cfg); cfg=cfg if isinstance(cfg,dict) else {}; max_ctx=m.get('max_context') or cfg.get('max_position_embeddings')
-    if isinstance(max_ctx,int) and context>max_ctx: label='Insufficient resources'; plan=[]; hybrid=None; split=None
+            elif not any(dedicated(g) and not usable(g) for g in h['gpus']): label='Insufficient resources'
+    max_ctx=model_context_limit(m,cfg)
+    if max_ctx is not None and context>max_ctx: label='Insufficient resources'; plan=[]; hybrid=None; split=None
     return dict(model=m,classification=label,estimated_bytes=need,context=context,evidence={'weight_bytes':size,'kv_bytes':kv,'kv_source':source,'precision':precision,'placement':placement,'per_gpu_free_bytes':free,'per_gpu_ids':[g.get('id') for g in devices],'allocation_method':'whole-layer hybrid approximation' if hybrid is not None else 'equal-layer approximation' if split is not None else 'single-device estimate or unavailable','per_gpu_estimated_allocation':plan,'estimated_cpu_bytes':hybrid['cpu_bytes'] if hybrid is not None else None,'estimated_cpu_layers':hybrid['cpu_layers'] if hybrid is not None else None,'ram_free_bytes':ram,'reserve_per_device':reserve,'model_max_context':max_ctx},note='Estimate only; equal-layer estimates do not establish exact tensor placement, runtime support, scratch buffers or remote hardware capacity; explicitly shared-memory devices are excluded from dedicated VRAM totals.')
 def managed_recommendation_models(models):
     """Add verified active managed identity to its local catalog row without persisting stale hashes."""
@@ -143,7 +162,10 @@ def ranked_recommendations(models,h,runs,task,context,precision,placement,fallba
 
     cats=TASK_CATEGORIES[task]; out=[]
     for m in models:
-        r=estimate(m,h,context,precision,placement,fallback); tags=set(str(t).lower() for t in (m.get('tags') or [])); evidence=[]
+        r=estimate(m,h,context,precision,placement,fallback)
+        raw_tags=m.get('tags')
+        tags={t.lower() for t in raw_tags if isinstance(t,str)} if isinstance(raw_tags,(list,tuple)) else set()
+        evidence=[]
         # Only explicit catalog tags, not name-based guesses.
         aliases={'coding':{'code','code-generation','text-to-code'},'math':{'math','mathematics'},'tools':{'tool-calling','function-calling'},'agent':{'agent','agentic'},'conversation':{'conversational','chat'},'assistant':{'conversational','chat'},'context':{'long-context'},'science':{'science'},'creative':{'creative-writing'}}
         matched=sorted(tags & aliases.get(task,set())); evidence.extend('Source tag: '+t for t in matched)
@@ -153,7 +175,9 @@ def ranked_recommendations(models,h,runs,task,context,precision,placement,fallba
         evidence.append(f'{count} comparable scored cases per job; mean job accuracy {acc}; {job_count} qualifying jobs' if count else 'No comparable digest-verified local evidence')
         if speed is not None: evidence.append(f'Median of job median reported generation speeds: {speed:.2f} tok/s')
         fit={'Full GPU compatible':4,'Multi-GPU compatible':3,'Hybrid CPU/GPU compatible':2,'CPU compatible':1,'Compatibility unknown':0,'Insufficient resources':-1}[r['classification']]
-        rank=(fit>=1, speed is not None if task=='speed' else acc is not None, (speed or 0) if task=='speed' else (acc or 0),len(matched),fit,-(m.get('size') or 10**15))
+        size=m.get('size')
+        known_size=valid_capacity(size) and size>0
+        rank=(fit>=1, speed is not None if task=='speed' else acc is not None, (speed or 0) if task=='speed' else (acc or 0),len(matched),fit,known_size,-size if known_size else 0)
         r.update(workload=task,capability_evidence=evidence,local_accuracy=acc,local_speed=speed,local_cases=count,local_jobs=job_count); out.append((rank,r))
     return [r for _,r in sorted(out,key=lambda x:x[0],reverse=True)]
 

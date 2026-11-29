@@ -56,4 +56,7 @@ Operator confirms corrective CI for commit 8807d6c passed. Replace per-task full
 ## Batch 13
 Batch 12 CI 46221195058 passed; Ubuntu 3.12 reported 466 passing tests. Consolidate basic NVIDIA and optional clock/thermal queries into a single process where supported; retain basic PCI/legacy queries and separate optional evidence on failure or malformed combined output. Share clock parsing and preserve public helper compatibility. Advance measurement revision for instrumentation changes. Add five combined/fallback regressions and adjust dynamic-sampling operation-count expectation. CI pending. Older-driver fallback can require an additional probe; physical GPU validation and measured timing remain open.
 
+## Batch 14
+Batch 13 CI 46221445543 passed; Ubuntu 3.12 reported 471 passing tests. Reject invalid sysfs memory/utilization, exclude impossible GPU/RAM capacity from fit decisions, use only positive integer context limits with valid architecture fallback, and safely sort unknown model sizes and malformed tags. Add 24 regression cases. CI pending; physical hardware evidence remains outstanding.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.
