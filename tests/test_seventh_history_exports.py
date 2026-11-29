@@ -1,4 +1,5 @@
 import importlib
+import asyncio
 import json
 from pathlib import Path
 import pytest
@@ -19,7 +20,13 @@ def test_history_export_preserves_order_and_contents(tmp_path,monkeypatch):
         try:
             assert path.read_bytes()==content.encode('utf-8')
             assert 'attachment' in response.headers['content-disposition']
-            response.background.func(*response.background.args,**response.background.kwargs)
+            messages=[]
+            async def send(message): messages.append(message)
+            async def receive(): return {'type':'http.disconnect'}
+            asyncio.run(response({'type':'http','method':'GET','headers':[],
+                                  'extensions':{'http.response.pathsend':{}}},receive,send))
+            assert b''.join(m.get('body',b'') for m in messages)==content.encode('utf-8')
+            assert response.headers['cache-control']=='no-store'
             assert not path.exists()
         finally: path.unlink(missing_ok=True)
 
@@ -45,3 +52,20 @@ def test_history_snapshot_preserves_archived_attempts(tmp_path,monkeypatch):
         core.put('attempt','a',{'id':'a','score':0})
         assert next(records)['score']==1
     finally: records.close()
+
+@pytest.mark.parametrize('failure',[OSError,asyncio.CancelledError])
+def test_export_send_failure_removes_file(tmp_path,monkeypatch,failure):
+    monkeypatch.setattr(core,'DB',tmp_path/'history.db')
+    core.init()
+    core.put('run','r',{'id':'r'})
+    response=api.history_export(rankings.json_chunks,'application/json','results.json')
+    path=Path(response.path)
+    async def send(message):
+        if message['type']=='http.response.body': raise failure('interrupted send')
+    async def receive(): return {'type':'http.disconnect'}
+    try:
+        with pytest.raises(failure):
+            asyncio.run(response({'type':'http','method':'GET','headers':[],
+                                  'extensions':{}},receive,send))
+        assert not path.exists()
+    finally: path.unlink(missing_ok=True)

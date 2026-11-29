@@ -6,7 +6,7 @@ from .core import *
 from .bench import *
 from .upgrade import ranked_recommendations, discover_v2, TASK_CATEGORIES, PRECISION, enrich_model
 from .rankings import leaderboard_data, csv_runs, stored_leaderboard, csv_chunks, json_chunks
-from starlette.background import BackgroundTask
+import logging
 import tempfile
 from .adapters import inventory_v2, kind
 from itertools import product
@@ -282,6 +282,19 @@ def run_detail(kind:str,id:str):
     if result is None: raise HTTPException(404,'Unknown result')
     return result
 
+class HistoryExportResponse(FileResponse):
+    """Own the temporary export through the entire ASGI response lifecycle."""
+    async def __call__(self,scope,receive,send):
+        # Do not permit server path-send extensions to retain a pathname
+        # beyond the lifetime of this response.
+        scope={**scope,'extensions':{k:v for k,v in scope.get('extensions',{}).items()
+                                      if k!='http.response.pathsend'}}
+        try:
+            await super().__call__(scope,receive,send)
+        finally:
+            try: Path(self.path).unlink(missing_ok=True)
+            except OSError: logging.getLogger(__name__).warning('Temporary export cleanup failed')
+
 def history_export(encoder,media_type,filename):
     # Finish the snapshot before sending response headers. A failed encoder
     # cannot deliver a successful but truncated export; slow clients do not
@@ -292,8 +305,8 @@ def history_export(encoder,media_type,filename):
             path=Path(f.name)
             with closing(history_records()) as records:
                 for chunk in encoder(records): f.write(chunk)
-        return FileResponse(path,media_type=media_type,filename=filename,
-                            background=BackgroundTask(path.unlink,missing_ok=True))
+        return HistoryExportResponse(path,media_type=media_type,filename=filename,
+                                     headers={'Cache-Control':'no-store'})
     except BaseException:
         if path is not None: path.unlink(missing_ok=True)
         raise

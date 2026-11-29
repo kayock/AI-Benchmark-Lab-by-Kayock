@@ -149,4 +149,7 @@ CI 46234146809: four backend jobs failed compilation of the new ranking snapshot
 ## Batch 44
 CI 46234649610 passed the ranking fixture correction. Generate JSON and CSV history exports incrementally from a single read snapshot in legacy run/attempt ordering, using a temporary disk file and FileResponse with normal-completion cleanup. Close the snapshot before delivering headers, preserving complete-or-error serialization and preventing slow clients from holding the snapshot. Preserve CSV escaping and existing csv_runs API. Add three regressions for content parity, failure cleanup and snapshot isolation. Disk space now scales with export size; abrupt termination or interrupted response can leave temporary files, and a single large record remains materialized. CI pending.
 
+## Batch 45
+CI 46234912685 passed bounded-memory history exports. Own temporary export cleanup in an ASGI response finally block, including send failure and cancellation; disable path-send extensions that could outlive the file, and mark exported benchmark history no-store. Exercise actual ASGI response delivery and add two interrupted-send regressions. Abrupt process death before cleanup or a filesystem unlink failure can still leave a temporary file; do not sweep unrelated system temporary files. CI pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.
