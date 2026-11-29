@@ -65,4 +65,7 @@ Batch 14 CI 46221720338 passed. Bound repository file listings to 20,000 entries
 ## Batch 15 correction
 CI 46222426699 failed to compile lab/upgrade.py at line 199: the previous edit truncated the shard regex at its end anchor due to replacement-string interpolation. Restore the exact complete regex using literal line replacement and verify the resulting source line. Retain all shard validation regressions. Corrective CI pending.
 
+## Batch 15 second correction
+CI 46222528423 failed at line 271 due to a duplicate source suffix inserted by the same replacement-string interpolation defect. Remove the appended suffix; compare the entire unchanged prefix and post-grouping suffix to the last qualified source (allowing only the intended listing limit). Preserve shard tests and all intended catalog changes. Corrective CI pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.
