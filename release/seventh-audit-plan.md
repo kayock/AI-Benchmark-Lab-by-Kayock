@@ -176,4 +176,7 @@ CI 46237306240 passed exact lock enforcement. Consolidate regular GGUF scan iden
 ## Batch 53
 CI 46245500520 passed shared filesystem identity qualification. Restrict local absence reconciliation to records matching the explicit root and source via guarded SQLite JSON extraction; preserve unrelated and malformed legacy records without Python decoding. Retain the existing atomic transaction and legacy truthiness semantics for local_present. Add two regressions for malformed and unrelated record preservation and decode-count reduction. SQLite still examines model rows and materializes matching records; no indexed or constant-memory catalog claim is made. CI pending.
 
+## Batch 54
+CI 46246690067 passed catalog reconciliation. Extend actual installed application startup/shutdown smoke qualification with a disposable records-only legacy schema, preserving endpoint, model, completed job, result and attempt records; recover interrupted job as paused without inference. Verify API history/export parity, then restore the stopped database from its pre-start backup and compare every original record. This exercises database restore, not execution of the historic application binary, and does not touch the operator's installation. CI pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.
