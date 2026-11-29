@@ -124,7 +124,7 @@ def test_managed_stale_generation_rejected(monkeypatch):
 def test_experiment_separate_measurements_and_cleanup():
     from lab import experiments
     launch={'exact_model_id':'fixture','startup_s':2}
-    result={'reported_model':'fixture','completion_tokens':1,'response':'4','ttft_s':0.1}
+    result={'reported_model':'fixture','completion_tokens':1,'response':'4','ttft_s':0.1,'finish_reason':'stop'}
     with patch('lab.managed.status',return_value={'running':False}),patch('lab.managed.start',return_value=launch),patch('lab.managed.require_owned'),patch('lab.managed.stop') as stop,patch('lab.core.get',return_value={}),patch('lab.core.put') as put,patch('lab.experiments.prepare',return_value={'verified':True}),patch('lab.experiments.after',return_value={'verified':True}),patch('lab.experiments.infer',return_value=result) as infer:
         r=experiments.cold_warm({}, {'context':8192,'max_tokens':16},0,18081,'Return 4.')
         assert r['status']=='completed'
