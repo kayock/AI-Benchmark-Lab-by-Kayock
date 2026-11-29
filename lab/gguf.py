@@ -17,13 +17,21 @@ def parse_prefix(data):
     def unpack(fmt): return struct.unpack('<'+fmt,read(struct.calcsize('<'+fmt)))[0]
     def string(): return read(unpack('Q')).decode('utf-8')
     def value(t,keep):
+        if t==7:
+            b=unpack('B')
+            if b not in (0,1): raise ValueError('Invalid GGUF boolean')
+            return bool(b)
         if t in TYPES: return unpack(TYPES[t])
         if t==8: return string()
         if t==9:
             sub=unpack('I'); n=unpack('Q')
-            if sub in TYPES: read(n*struct.calcsize('<'+TYPES[sub])); return None
+            if sub in TYPES:
+                raw=read(n*struct.calcsize('<'+TYPES[sub]))
+                if sub==7 and any(b not in (0,1) for b in raw): raise ValueError('Invalid GGUF boolean array')
+                if sub in (6,12) and any(not math.isfinite(v) for (v,) in struct.iter_unpack('<'+TYPES[sub],raw)): raise ValueError('Nonfinite GGUF metadata array')
+                return None
             if sub!=8 or n>LIMIT//8: raise ValueError('Unsupported array')
-            for _ in range(n): read(unpack('Q'))
+            for _ in range(n): string()
             return None
         raise ValueError('Unknown GGUF field')
     if read(4)!=b'GGUF' or unpack('I') not in (2,3): raise ValueError('Unsupported GGUF format')
