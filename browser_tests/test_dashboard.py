@@ -65,9 +65,14 @@ def test_model_preflight_and_context_selection(dashboard):
         expect(page.locator('#targetEp option').first).to_be_attached()
         page.get_by_role('button',name='Find exact model IDs').click()
         expect(page.locator('#liveModel option')).to_have_count(2)
+        page.once('dialog',lambda dialog:dialog.dismiss())
         page.locator('#liveModel').select_option('0')
         expect(page.locator('#targetModel')).to_have_value('exact-model:fixture')
         import json
+        assert json.loads(page.locator('#settings').input_value())['context']==4096
+        page.locator('#liveModel').select_option('')
+        page.once('dialog',lambda dialog:dialog.accept())
+        page.locator('#liveModel').select_option('0')
         assert json.loads(page.locator('#settings').input_value())['context']==16384
         page.get_by_role('button',name='Add target',exact=True).click()
         expect(page.locator('#targets')).to_contain_text('exact-model:fixture')
@@ -117,4 +122,23 @@ def test_catalog_actions_use_stable_model_id(dashboard):
         page.evaluate('catalog.reverse()')
         page.locator('button[data-model="hf:one"]').filter(has_text='Reset partial files').click()
         assert requests_seen==[{'id':'hf:one','confirm':True}]
+        browser.close()
+
+def test_seeded_queue_submission(dashboard):
+    with sync_playwright() as p:
+        browser=p.chromium.launch()
+        page=browser.new_page()
+        submitted=[]
+        def submit(route):
+            submitted.append(route.request.post_data_json)
+            route.fulfill(json={'id':'fixture'})
+        page.route('**/api/jobs',submit)
+        page.goto(dashboard)
+        page.get_by_role('button',name='Benchmark',exact=True).click()
+        expect(page.locator('#targetEp option').first).to_be_attached()
+        page.locator('#targetModel').fill('fixture-model')
+        page.locator('#orderSeed').fill('0')
+        page.get_by_role('button',name='Run selected model',exact=True).click()
+        expect(page.locator('#notice')).to_contain_text('Benchmark queued')
+        assert submitted[0]['order_seed']==0
         browser.close()
