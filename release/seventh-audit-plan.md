@@ -98,4 +98,7 @@ Batch 25 CI passed per operator confirmation. Project queued job IDs and active 
 ## Batch 27
 CI 46225757552 passed batch 26. Add idempotent SQLite partial indexes for job status and active/malformed jobs during initialization; preserve existing records and row order. Guard JSON extraction during indexing to tolerate malformed legacy JSON. Add three regressions covering legacy upgrade, status transitions and query-plan index selection. Startup index construction has a one-time cost and each job write maintains indexes. Timing measurements and CI remain pending.
 
+## Batch 27 correction
+CI 46225935664 failed the query-plan assertion in every backend matrix (557 passed each); ancillary jobs passed. Replace the broad job-status expression index with a queued-only partial index and explicitly select the queued and active partial indexes in production queries. Drop only the superseded audit-created index; preserve data. Verify production query plans and bound SQLite VM instruction counts on a fixture with 5,000 historical jobs. This guarantees intended index selection rather than relying on planner statistics. Corrective CI pending; real timing remains open.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.
