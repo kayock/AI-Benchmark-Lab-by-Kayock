@@ -53,4 +53,7 @@ CI 46216090909 cancelled after all four pytest jobs stalled; both Windows logs s
 ## Batch 12
 Operator confirms corrective CI for commit 8807d6c passed. Replace per-task full-record reads at job completion with batched exact-ID status counts in a single SQLite read transaction, preserving missing/failed run accounting and excluding attempts or unrelated records. Avoid duplicate case fingerprint calculations. Add connection/query-count, malformed legacy record, missing-record and status regressions. CI pending. GPU subprocess consolidation and broader query optimization remain open.
 
+## Batch 13
+Batch 12 CI 46221195058 passed; Ubuntu 3.12 reported 466 passing tests. Consolidate basic NVIDIA and optional clock/thermal queries into a single process where supported; retain basic PCI/legacy queries and separate optional evidence on failure or malformed combined output. Share clock parsing and preserve public helper compatibility. Advance measurement revision for instrumentation changes. Add five combined/fallback regressions and adjust dynamic-sampling operation-count expectation. CI pending. Older-driver fallback can require an additional probe; physical GPU validation and measured timing remain open.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.

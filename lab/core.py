@@ -99,26 +99,31 @@ def cpu_frequency_mhz():
     except (OSError,ValueError,NotImplementedError,AttributeError):
         return None
 
+NVIDIA_BASE_FIELDS='index,uuid,name,memory.total,memory.free,memory.used,utilization.gpu,temperature.gpu,power.draw'
+NVIDIA_CLOCK_FIELDS='clocks.current.graphics,clocks.current.memory,power.limit,clocks_throttle_reasons.active'
+
+def nvidia_query(fields):
+    return command(['nvidia-smi','--query-gpu='+fields,'--format=csv,noheader,nounits'])
+
+def apply_nvidia_clocks(g,values):
+    for key,value in zip(('graphics_clock_mhz','memory_clock_mhz','power_limit_watts'),values[:3]):
+        n=num(value)
+        if n is not None and n>=0: g[key]=n
+    try:
+        mask=int(values[3],16) if values[3].lower().startswith('0x') else None
+        if mask is not None and mask>=0:
+            g['clock_event_mask']=mask
+            g['thermal_throttle_active']=bool(mask & 0x60)
+    except ValueError: pass
+
 def nvidia_clock_evidence(gpus):
     """Optional independent query; older drivers retain basic GPU discovery."""
-    if not gpus: return
-    out=command(['nvidia-smi','--query-gpu=uuid,clocks.current.graphics,clocks.current.memory,power.limit,clocks_throttle_reasons.active','--format=csv,noheader,nounits'])
-    if not out: return
     by_id={g['id']:g for g in gpus if g.get('source')=='nvidia-smi'}
-    for line in out.splitlines():
+    if not by_id: return
+    out=nvidia_query('uuid,'+NVIDIA_CLOCK_FIELDS)
+    for line in (out or '').splitlines():
         parts=[x.strip() for x in line.split(',')]
-        if len(parts)!=5 or parts[0] not in by_id: continue
-        g=by_id[parts[0]]
-        for key,value in zip(('graphics_clock_mhz','memory_clock_mhz','power_limit_watts'),parts[1:4]):
-            n=num(value)
-            if n is not None and n>=0: g[key]=n
-        try:
-            mask=int(parts[4],16) if parts[4].lower().startswith('0x') else None
-            if mask is not None and mask>=0:
-                g['clock_event_mask']=mask
-                # NVIDIA SW thermal slowdown (0x20), HW thermal slowdown (0x40).
-                g['thermal_throttle_active']=bool(mask & 0x60)
-        except ValueError: pass
+        if len(parts)==5 and parts[0] in by_id: apply_nvidia_clocks(by_id[parts[0]],parts[1:])
 
 def pci_identity(value):
     """Normalize NVIDIA and Linux PCI bus identifiers without guessing device order."""
@@ -129,16 +134,18 @@ def pci_identity(value):
     return (int(domain,16),int(bus,16),int(device,16),int(function))
 
 def nvidia_gpus():
-    fields='index,uuid,name,memory.total,memory.free,memory.used,utilization.gpu,temperature.gpu,power.draw'
-    base=['nvidia-smi','--query-gpu='+fields+',pci.bus_id','--format=csv,noheader,nounits']
-    out=command(base)
-    if not out: out=command(['nvidia-smi','--query-gpu='+fields,'--format=csv,noheader,nounits'])
+    out=nvidia_query(NVIDIA_BASE_FIELDS+',pci.bus_id')
+    if not out: out=nvidia_query(NVIDIA_BASE_FIELDS)
+    return parse_nvidia_gpus(out)
+
+def parse_nvidia_gpus(out,combined=False):
     result=[]
     for line in (out or '').splitlines():
         p=[x.strip() for x in line.split(',')]
-        if len(p) not in (9,10) or not p[1].startswith('GPU-'): continue
+        if len(p) not in ((14,) if combined else (9,10)) or not p[1].startswith('GPU-'): continue
         g=dict(index=p[0],id=p[1],name=p[2],total_mib=num(p[3]),free_mib=num(p[4]),used_mib=num(p[5]),utilization=num(p[6]),temperature=num(p[7]),watts=num(p[8]),source='nvidia-smi')
-        if len(p)==10 and pci_identity(p[9]) is not None: g['pci_bus_id']=p[9]
+        if len(p)>=10 and pci_identity(p[9]) is not None: g['pci_bus_id']=p[9]
+        if combined: apply_nvidia_clocks(g,p[10:14])
         if any(x['id']==g['id'] for x in result): continue
         for k in ('total_mib','free_mib','used_mib','watts'):
             if g[k] is not None and g[k]<0: g[k]=None
@@ -149,9 +156,20 @@ def nvidia_gpus():
         result.append(g)
     return result
 
-def gpu_snapshot(include_inventory=True):
+def nvidia_snapshot():
+    """One combined query where supported; retain independent legacy queries."""
+    out=nvidia_query(NVIDIA_BASE_FIELDS+',pci.bus_id,'+NVIDIA_CLOCK_FIELDS)
+    if out:
+        lines=[line for line in out.splitlines() if line.strip()]
+        gpus=parse_nvidia_gpus(out,combined=True)
+        # Reject partial/malformed combined snapshots rather than hiding devices.
+        if gpus and len(gpus)==len(lines): return gpus
     gpus=nvidia_gpus()
     nvidia_clock_evidence(gpus)
+    return gpus
+
+def gpu_snapshot(include_inventory=True):
+    gpus=nvidia_snapshot()
     if platform.system()=='Linux':
         for p in Path('/sys/class/drm').glob('card[0-9]*'):
             if not p.name[4:].isdigit(): continue

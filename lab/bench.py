@@ -1,7 +1,7 @@
 import re, statistics, math
 from .core import *
 from .version import VERSION
-MEASUREMENT_REVISION='seventh-dynamic-sampling-v2'
+MEASUREMENT_REVISION='seventh-combined-gpu-v3'
 SCORING_REVISION='restricted-syntax-v3'
 from .adapters import kind, prepare, after, telemetry, lm_native_infer, unload_owned_lm_instance
 from .suite import CASES_V2, DIFFICULTY

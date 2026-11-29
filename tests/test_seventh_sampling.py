@@ -10,15 +10,15 @@ def test_dynamic_sampling_excludes_static_discovery(monkeypatch):
     def command(args):
         calls.append(args)
         if args[0]=='powershell': raise AssertionError('Static discovery during sampling')
-        if 'clocks.current' in args[1]: return 'GPU-fixture,1000,2000,70,0x20'
-        return '0,GPU-fixture,Fixture,100,50,50,40,60,30,0000:01:00.0'
+        assert 'pci.bus_id' in args[1] and 'clocks.current' in args[1]
+        return '0,GPU-fixture,Fixture,100,50,50,40,60,30,0000:01:00.0,1000,2000,70,0x20'
     monkeypatch.setattr(core,'command',command)
     def forbidden(*args): raise AssertionError('Static discovery during sampling')
     monkeypatch.setattr(core.shutil,'disk_usage',forbidden)
     monkeypatch.setattr(core.shutil,'which',forbidden)
     monkeypatch.setattr(core.platform,'processor',forbidden)
     snap=core.hardware_sample()
-    assert len(calls)==2
+    assert len(calls)==1
     assert snap['ram_free']==30 and snap['cpu_frequency_mhz']==2300
     assert snap['gpus'][0]['thermal_throttle_active'] is True
     summary=bench.summarize([snap])
