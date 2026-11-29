@@ -416,7 +416,8 @@ def run_queue(stop_worker=None):
                     if previous:
                         archive_failed_run(rid)
                     ep=get('endpoint',task['endpoint']); case=tuple(task['case']); samples=[]; stop=threading.Event(); th=None
-                    record=dict(id=rid,job=jid,queue_index=i,order_seed=job.get('order_seed'),order_policy=job.get('order_policy','legacy'),model=task['model'],endpoint=task['endpoint'],category=case[0],prompt=case[1],expected=case[2],settings=task['settings'],timestamp=now(),fingerprint=fingerprint(task),hardware={},trial=task.get('trial',0),case_id=fingerprint(list(case)),difficulty=DIFFICULTY.get(fingerprint(list(case)),'legacy/custom'),verification='incomplete',version=VERSION,measurement_revision=MEASUREMENT_REVISION,scoring_revision=SCORING_REVISION)
+                    case_id=fingerprint(list(case))
+                    record=dict(id=rid,job=jid,queue_index=i,order_seed=job.get('order_seed'),order_policy=job.get('order_policy','legacy'),model=task['model'],endpoint=task['endpoint'],category=case[0],prompt=case[1],expected=case[2],settings=task['settings'],timestamp=now(),fingerprint=fingerprint(task),hardware={},trial=task.get('trial',0),case_id=case_id,difficulty=DIFFICULTY.get(case_id,'legacy/custom'),verification='incomplete',version=VERSION,measurement_revision=MEASUREMENT_REVISION,scoring_revision=SCORING_REVISION)
                     try:
                         if not ep: raise ValueError('Endpoint missing')
                         if local_measurement(ep): record['hardware']=hardware()
@@ -489,7 +490,11 @@ def run_queue(stop_worker=None):
                 release_owned()
                 with LOCK:
                     if not cancelled():
-                        current=get('job',jid); results=[get('run',jid+':'+str(i)) for i in range(len(job['tasks']))]; current['status']='completed' if all(r and r.get('status')=='success' for r in results) else 'error'; current['failed_tasks']=sum(not r or r.get('status')!='success' for r in results); put('job',jid,current)
+                        current=get('job',jid)
+                        failed=failed_job_tasks(jid,len(job['tasks']))
+                        current['status']='error' if failed else 'completed'
+                        current['failed_tasks']=failed
+                        put('job',jid,current)
             except Exception as e:
                 cleanup_error=None
                 try: release_owned()

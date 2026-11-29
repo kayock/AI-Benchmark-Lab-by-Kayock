@@ -54,6 +54,24 @@ def get(kind,id):
     return json.loads(r[0]) if r else None
 def rows(kind):
     with transaction() as c: return [json.loads(r[0]) for r in c.execute('SELECT body FROM records WHERE kind=? ORDER BY rowid DESC',(kind,))]
+def failed_job_tasks(job_id,task_count):
+    """Read only completion status for the exact expected run IDs.
+
+    A single read transaction provides a consistent snapshot. Bound the
+    number of SQL parameters for SQLite builds with the older 999 limit.
+    """
+    successes=0
+    with transaction() as c:
+        c.execute('BEGIN')
+        for start in range(0,task_count,500):
+            ids=[job_id+':'+str(i) for i in range(start,min(start+500,task_count))]
+            placeholders=','.join('?' for _ in ids)
+            successes+=c.execute(
+                "SELECT count(*) FROM records WHERE kind='run' AND id IN ("+placeholders+") "
+                "AND CASE WHEN json_valid(body) THEN json_extract(body,'$.status') END='success'",
+                ids).fetchone()[0]
+    return task_count-successes
+
 def command(args):
     try: return subprocess.run(args,capture_output=True,text=True,timeout=8,check=True).stdout.strip()
     except (OSError,subprocess.SubprocessError): return None

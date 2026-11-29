@@ -50,4 +50,7 @@ Batch 9 CI 46214975797 completed successfully. Split dynamic sampling from stati
 ## Batch 10 correction
 CI 46216090909 cancelled after all four pytest jobs stalled; both Windows logs showed 214 passed and KeyboardInterrupt. Source inspection identified test_sampler_discards_probe_completed_after_stop mocking hardware instead of hardware_sample, so its stop event was never signalled. Correct the mock, bound the test's thread join, preserve its discard assertion, and mock dynamic sampling in the real HTTP queue fixture. CI now prints test names, full interrupt traces and thread stacks after 30 seconds, with a ten-minute CI-step ceiling (not a runtime inference timeout change). Corrective CI pending.
 
+## Batch 12
+Operator confirms corrective CI for commit 8807d6c passed. Replace per-task full-record reads at job completion with batched exact-ID status counts in a single SQLite read transaction, preserving missing/failed run accounting and excluding attempts or unrelated records. Avoid duplicate case fingerprint calculations. Add connection/query-count, malformed legacy record, missing-record and status regressions. CI pending. GPU subprocess consolidation and broader query optimization remain open.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.
