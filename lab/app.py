@@ -49,7 +49,12 @@ async def local_guard(request:Request,call_next):
     if host not in ('localhost','127.0.0.1'): return JSONResponse({'detail':'Local host required'},403)
     if request.method not in ('GET','HEAD'):
         origin=request.headers.get('origin')
-        if origin and urlparse(origin).netloc!=request.headers.get('host'): return JSONResponse({'detail':'Origin mismatch'},403)
+        if origin:
+            try:
+                parsed=urlparse(origin)
+                valid=parsed.scheme==request.url.scheme and parsed.netloc==request.headers.get('host') and not parsed.path and not parsed.query and not parsed.fragment
+            except ValueError: valid=False
+            if not valid: return JSONResponse({'detail':'Origin mismatch'},403)
     return await call_next(request)
 @app.exception_handler(requests.RequestException)
 async def network_error(request,exc): return JSONResponse({'detail':str(exc)},502)
@@ -78,7 +83,7 @@ def add_endpoint(body:dict):
     if backend in ('llamacpp','lmstudio','openai') and not u.path.rstrip('/'):
         url+='/v1'
     ep=dict(id=i,type='openai' if t in ('lmstudio','llamacpp') else t,url=url,key_env=body.get('key_env','LAB_UNUSED_KEY'),backend=backend)
-    if ep['backend'] not in ('ollama','openai','lmstudio','llamacpp'): raise HTTPException(400,'Invalid backend adapter')
+    if ep['backend'] not in ('ollama','openai','lmstudio','llamacpp') or (ep['type']=='ollama')!=(ep['backend']=='ollama'): raise HTTPException(400,'Invalid backend adapter')
     if not valid_key_env(ep['key_env']): raise HTTPException(400,'Invalid credential variable; use LAB_API_KEY_*')
     with LOCK:
         require_idle_backend()
@@ -117,7 +122,8 @@ def discover_ollama(tag:str):
     except ValueError as exc: raise HTTPException(400,str(exc))
 @app.post('/api/model-metadata')
 def model_metadata(body:dict):
-    m=get('model',body.get('id'))
+    if not isinstance(body.get('id'),str): raise HTTPException(400,'Catalog ID required')
+    m=get('model',body['id'])
     if not m: raise HTTPException(404,'Unknown catalog entry')
     try: return enrich_model(m)
     except ValueError as e: raise HTTPException(400,str(e))
@@ -163,14 +169,15 @@ def _queue(body:dict):
     targets=body.get('targets',[]); settings=body.get('settings',{}); mode=body.get('mode','quick'); trials=body.get('trials',1); custom=body.get('cases',[])
     if not isinstance(targets,list) or not targets or type(trials)!=int or not 1<=trials<=20 or mode not in ('quick','standard','extended','custom') or not isinstance(settings,dict): raise HTTPException(400,'Targets and 1–20 trials required')
     suite=[next(c for c in CASES_V2 if c[0]==cat) for cat in ('math','coding','debugging','logic','instruction','context','tool_execution')] if mode=='quick' else CASES_V2 if mode in ('standard','extended') else custom
-    if not suite or any(not isinstance(c,(list,tuple)) or len(c)!=3 or not isinstance(c[0],str) or not isinstance(c[1],str) or not c[1] or (c[2] is not None and not isinstance(c[2],str)) for c in suite): raise HTTPException(400,'Invalid cases')
+    if not isinstance(suite,(list,tuple)) or not suite or any(not isinstance(c,(list,tuple)) or len(c)!=3 or not isinstance(c[0],str) or not isinstance(c[1],str) or not c[1] or (c[2] is not None and not isinstance(c[2],str)) for c in suite): raise HTTPException(400,'Invalid cases')
     if any(len(c[1])>1_000_000 or (c[2] is not None and len(c[2])>100_000) for c in suite): raise HTTPException(400,'Case exceeds size limit')
     if len(targets)*len(suite)*trials*(3 if mode=='extended' else 1)>20000: raise HTTPException(400,'Queue too large')
+    if sum(len(c[0])+len(c[1])+len(c[2] or '') for c in suite)*len(targets)*trials*(3 if mode=='extended' else 1)>32*1024*1024: raise HTTPException(400,'Total queued case text exceeds limit')
     order_seed=body.get('order_seed')
     if order_seed is not None and (type(order_seed) is not int or not 0<=order_seed<=2**32-1): raise HTTPException(400,'Invalid order_seed')
     tasks=[]
     for t in targets:
-        if not isinstance(t,dict) or not isinstance(t.get('endpoint'),str) or not get('endpoint',t.get('endpoint')) or not isinstance(t.get('model'),str) or not t['model'] or not isinstance(t.get('settings',{}),dict): raise HTTPException(400,'Unknown target')
+        if not isinstance(t,dict) or not isinstance(t.get('endpoint'),str) or not get('endpoint',t.get('endpoint')) or not isinstance(t.get('model'),str) or not t['model'] or len(t['model'])>512 or not isinstance(t.get('settings',{}),dict): raise HTTPException(400,'Unknown target')
         ep=get('endpoint',t['endpoint'])
         if ep.get('managed'):
             from .managed import require_owned
@@ -182,7 +189,8 @@ def _queue(body:dict):
     jid=str(uuid.uuid4()); job=dict(id=jid,status='queued',tasks=tasks,created=now(),version=VERSION,mode=mode,trials=trials,epoch=0,order_seed=order_seed,order_policy='case-order-v1' if order_seed is not None else 'canonical-v1'); put('job',jid,job); WAKE.set(); return job
 @app.post('/api/optimization')
 def optimization(body:dict):
-    ep=get('endpoint',body.get('endpoint')); model=body.get('model'); matrix=body.get('matrix'); base=body.get('settings',{})
+    if not isinstance(body.get('endpoint'),str): raise HTTPException(400,'Endpoint ID required')
+    ep=get('endpoint',body['endpoint']); model=body.get('model'); matrix=body.get('matrix'); base=body.get('settings',{})
     if not ep or not isinstance(model,str) or not model or not isinstance(matrix,dict) or not matrix or not isinstance(base,dict): raise HTTPException(400,'Endpoint, exact model, settings and nonempty matrix required')
     supported={'lmstudio':{'context','flash_attention','eval_batch_size','offload_kv_cache_to_gpu'},'ollama':{'context'},'llamacpp':set()}.get(kind(ep),set())
     if set(matrix)-supported or any(not isinstance(v,list) or not v or len(v)>8 for v in matrix.values()): raise HTTPException(400,'Matrix contains unsupported or invalid runtime controls; llama.cpp settings must be configured externally')
@@ -192,6 +200,7 @@ def optimization(body:dict):
     if len({fingerprint(x) for x in configs})!=len(configs): raise HTTPException(400,'Duplicate optimization settings')
     # Hold the worker lock until the optimization flag is persisted; no inference can begin unverified.
     with LOCK:
+        if get('endpoint',ep['id'])!=ep: raise HTTPException(409,'Endpoint changed; retry optimization')
         job=queue({'mode':body.get('mode','quick'),'trials':body.get('trials',1),'order_seed':body.get('order_seed'),'targets':[{'endpoint':ep['id'],'model':model,'settings':c} for c in configs]})
         job['optimization']=True; put('job',job['id'],job)
     return job
@@ -301,8 +310,8 @@ def pull(id:str,body:dict):
             finally:
                 # Starlette's synchronous iterator awaits each worker read.
                 # Close the generator before releasing the backend reservation.
-                stream.close()
-                BACKEND_OPERATION.clear()
+                try: stream.close()
+                finally: BACKEND_OPERATION.clear()
     return ReservedStream(stream,media_type='application/x-ndjson')
 
 @app.post('/api/ollama/{id}/delete')
