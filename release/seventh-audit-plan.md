@@ -107,4 +107,7 @@ CI 46226156854 passed the indexed queue correction, including bounded SQL instru
 ## Batch 30
 CI 46226868526 passed reporting repairs. Separate persisted catalog data from search results so backend endpoint refresh does not overwrite discovery results; keep installed and managed model choices sourced from stored catalog, guard download-status responses against stale completion, and forward custom optimization cases. Add two real-browser regressions with intercepted fixture API requests. Shared catalog fetch races and background polling behavior still require further review; CI pending.
 
+## Batch 30 correction
+CI 46228298082 passed all four backend and installer matrices and package; browser reported six passed and one failed. The new custom optimization browser test attempted to fill a textarea inside a closed native details element. Open the actual custom-case disclosure via user interaction, assert editor visibility, then submit using the actual optimization button. Preserve the custom payload assertion and all production behavior. Corrective browser CI pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.

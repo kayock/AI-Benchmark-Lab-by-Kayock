@@ -174,8 +174,10 @@ def test_custom_optimization_forwards_cases(dashboard):
         expect(page.locator('#targetEp option').first).to_be_attached()
         page.locator('#targetModel').fill('fixture-model')
         page.locator('#mode').select_option('custom')
+        page.get_by_text('Custom cases (category, prompt, expected answer or null)',exact=True).click()
+        expect(page.locator('#custom')).to_be_visible()
         page.locator('#custom').fill('[["math","Return 2","2"]]')
-        page.evaluate('startOptimization()')
+        page.get_by_role('button',name='Run verified optimization sweep',exact=True).click()
         expect(page.locator('#notice')).to_contain_text('Optimization queued')
         assert submitted[0]['cases']==[['math','Return 2','2']]
         browser.close()
