@@ -2,15 +2,36 @@
 import hashlib
 import json
 import subprocess
-from pathlib import Path
+import re
+import unicodedata
+from pathlib import Path, PurePosixPath
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 ROOT=Path(__file__).resolve().parents[1]
 ROOT_FILES={'VERSION','README.md','CHANGELOG.md','COMPLETION.md','LICENSE','config.example.json','constraints.txt','requirements.txt','requirements-dev.txt','pytest.ini','install.sh','install.bat','start.sh','start.bat','stop.sh','stop.bat'}
 SOURCE_DIRS={'lab','tests','browser_tests','scripts','static'}
 def permitted(name):
-    path=Path(name)
+    path=PurePosixPath(name)
     return name in ROOT_FILES or (len(path.parts)>1 and path.parts[0] in SOURCE_DIRS and path.suffix in ('.py','.html','.css','.js') and not any(x.startswith('.') or x=='__pycache__' for x in path.parts))
+def validate_archive_names(names):
+    """Reject names with ambiguous or unsafe extraction on Windows or POSIX."""
+    seen={}
+    for name in names:
+        parts=name.split('/')
+        for part in parts:
+            if (not part or part in ('.','..') or part.endswith((' ','.'))
+                or any(ord(c)<32 or ord(c)==127 or c in '<>:"\\|?*' for c in part)
+                or re.fullmatch(r'(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])',part.split('.')[0].rstrip(' '),re.I)):
+                raise RuntimeError('Unsafe archive path: '+name)
+        for i in range(1,len(parts)+1):
+            raw='/'.join(parts[:i])
+            key=unicodedata.normalize('NFC',raw).casefold()
+            is_file=i==len(parts)
+            prior=seen.get(key)
+            if prior is not None and (prior!=(raw,is_file) or is_file):
+                raise RuntimeError('Colliding archive path: '+name)
+            seen[key]=(raw,is_file)
+
 def git(*args):
     return subprocess.check_output(['git',*args],cwd=ROOT)
 def main():
@@ -32,6 +53,7 @@ def main():
     manifest={'commit':commit,'version':version,'files':{n:hashlib.sha256(files[n][1]).hexdigest() for n in names}}
     files['SOURCE-MANIFEST.json']=('100644',(json.dumps(manifest,sort_keys=True,indent=2)+'\n').encode())
     names=sorted(files)
+    validate_archive_names(names)
     out=ROOT/'dist'; out.mkdir(exist_ok=True)
     target=out/(prefix+'.zip')
     with ZipFile(target,'w',compression=ZIP_DEFLATED,compresslevel=9) as z:
