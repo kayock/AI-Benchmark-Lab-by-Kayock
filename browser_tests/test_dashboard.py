@@ -181,3 +181,33 @@ def test_custom_optimization_forwards_cases(dashboard):
         expect(page.locator('#notice')).to_contain_text('Optimization queued')
         assert submitted[0]['cases']==[['math','Return 2','2']]
         browser.close()
+
+def test_catalog_request_coalescing(dashboard):
+    with sync_playwright() as p:
+        browser=p.chromium.launch()
+        page=browser.new_page()
+        calls=[]
+        def models(route):
+            calls.append(route.request.url)
+            route.fulfill(json=[{'id':'stored','name':'Stored fixture','source':'local-gguf'}])
+        page.route('**/api/models',models)
+        page.goto(dashboard)
+        page.evaluate('Promise.all([fetchStoredModels(),fetchStoredModels(),fetchStoredModels()])')
+        assert len(calls)==1
+        browser.close()
+
+def test_download_poll_preserves_search_and_refreshes_once(dashboard):
+    with sync_playwright() as p:
+        browser=p.chromium.launch()
+        page=browser.new_page()
+        calls=[]
+        def models(route):
+            calls.append(route.request.url)
+            route.fulfill(json=[{'id':'one','name':'Updated fixture','source':'huggingface','download_evidence':{'verified':True}}])
+        page.route('**/api/models',models)
+        page.route('**/api/downloads/status',lambda route:route.fulfill(json={'status':'completed','id':'one','transfer_id':'fixture-transfer'}))
+        page.goto(dashboard)
+        page.evaluate("""async()=>{catalog=[{id:'one',name:'Search fixture',source:'huggingface'},{id:'two',name:'Other result',source:'huggingface'}];await pollGGUF();await pollGGUF()}""")
+        assert page.evaluate('catalog.map(m=>m.name)')==['Updated fixture','Other result']
+        assert len(calls)==1
+        browser.close()

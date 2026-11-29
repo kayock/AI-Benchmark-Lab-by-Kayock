@@ -110,4 +110,7 @@ CI 46226868526 passed reporting repairs. Separate persisted catalog data from se
 ## Batch 30 correction
 CI 46228298082 passed all four backend and installer matrices and package; browser reported six passed and one failed. The new custom optimization browser test attempted to fill a textarea inside a closed native details element. Open the actual custom-case disclosure via user interaction, assert editor visibility, then submit using the actual optimization button. Preserve the custom payload assertion and all production behavior. Corrective browser CI pending.
 
+## Batch 32
+CI 46229157411 passed the browser correction. Coalesce simultaneous stored catalog reads, permit explicit fresh reads after mutations, and refresh only the downloaded model in search results instead of replacing the search catalog. Deduplicate completed-transfer refreshes and retain download status generation guards. Add two Chromium fixture regressions. CI pending; background refresh after a completed transfer is intentionally once per transfer unless the request fails, and manual refresh remains available.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.
