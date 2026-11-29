@@ -122,4 +122,7 @@ CI 46229542054 passed the asset separation. Installation scripts now refuse to o
 ## Batch 35
 CI 46229733518 passed batch 34. Record the complete installed distribution inventory with normalized names, reject duplicates and detect transitive version drift. Preserve existing markers, use unique temporary files and no-clobber marker publication; failed dependency checks leave no marker. Add three isolated regressions and rerun the real installer in smoke tests. Marker publication requires hardlink support; unsupported filesystems fail closed. Inventory is not a wheel hash lock or vulnerability scan. CI pending.
 
+## Batch 36
+CI 46229939239 passed batch 35. Add CI-only OSV PyPI querybatch vulnerability checks against each of the four verified installed dependency inventories, including bootstrap packages. Treat service errors, incomplete or paginated responses, and reported advisories as qualification failures; do not silently suppress advisories. Add eight offline regressions covering request attribution and incomplete results. No local application network behavior or package versions changed. This is known-advisory coverage only, not a complete security certification; service availability can block CI. Actual scan results pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.

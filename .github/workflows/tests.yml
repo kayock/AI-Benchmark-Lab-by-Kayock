@@ -50,6 +50,9 @@ jobs:
         shell: cmd
         run: install.bat
       - run: python scripts/installer_smoke.py
+      - name: Audit installed runtime dependencies
+        timeout-minutes: 5
+        run: python scripts/audit_dependencies.py .venv/.lab-install-complete
   package:
     runs-on: ubuntu-latest
     steps:
