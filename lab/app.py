@@ -160,6 +160,12 @@ def validate_settings(s):
         if k in s and (type(s[k])!=int or s[k]<0): raise HTTPException(400,'Invalid '+k)
     for k in ('flash_attention','offload_kv_cache_to_gpu'):
         if k in s and type(s[k])!=bool: raise HTTPException(400,'Invalid '+k)
+    if 'kv_precision' in s and (not isinstance(s['kv_precision'],str) or s['kv_precision'] not in PRECISION): raise HTTPException(400,'Invalid kv_precision')
+    if 'kv_placement' in s and s['kv_placement'] not in ('cpu','gpu'): raise HTTPException(400,'Invalid kv_placement')
+    if 'gpu_offload' in s and type(s['gpu_offload']) is not bool: raise HTTPException(400,'Invalid gpu_offload')
+    if 'tensor_split' in s:
+        split=s['tensor_split']
+        if not isinstance(split,list) or not split or not all(type(v) in (int,float) and 0<=v< float('inf') for v in split) or not any(v>0 for v in split): raise HTTPException(400,'Invalid tensor_split')
     if type(s.get('temperature',0)) not in (int,float) or not 0<=s.get('temperature',0)<=2: raise HTTPException(400,'Invalid temperature')
     return {'temperature':0,'context':4096,'max_tokens':256,'timeout':180,**s}
 @app.post('/api/jobs')

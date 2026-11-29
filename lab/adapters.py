@@ -85,7 +85,7 @@ def prepare(ep,model,settings):
             if status!='loaded': raise ValueError('llama.cpp load not verified')
             evidence['load_request_s']=time.perf_counter()-started
         props_path='/props?model='+quote(model,safe='') if status else '/props'; props=fetch(base,props_path); defaults=props.get('default_generation_settings',{}); effective={'context':defaults.get('n_ctx',props.get('n_ctx'))}
-        if set(requested)-{'context'} or any(effective.get(k)!=v for k,v in requested.items()): raise ValueError('llama.cpp runtime controls require externally configured server and matching /props readback')
+        if not valid_context(effective['context']) or set(requested)-{'context'} or any(effective.get(k)!=v for k,v in requested.items()): raise ValueError('llama.cpp runtime controls require externally configured server and matching /props readback')
         evidence.update(verified=effective['context'] is not None,applied=effective,props=props,model_path=props.get('model_path'),build_info=props.get('build_info'),props_path=props_path)
         if ep.get('managed'):
             from .managed import identity_for
@@ -105,7 +105,7 @@ def prepare(ep,model,settings):
             if loaded.get('load_duration') is not None: evidence['load_s']=loaded['load_duration']/1e9
             matches=[m for m in fetch(ep,'/api/ps').get('models',[]) if model in (m.get('name'),m.get('model'))]
         if len(matches)==1:
-            m=matches[0]; evidence['pre_readback']=m; evidence['applied']={'context':m.get('context_length')}; evidence['verified']=m.get('context_length')==context and not (set(requested)-{'context'}) and valid_ollama_digest(m.get('digest'))
+            m=matches[0]; evidence['pre_readback']=m; evidence['applied']={'context':m.get('context_length')}; evidence['verified']=valid_context(m.get('context_length')) and m.get('context_length')==context and not (set(requested)-{'context'}) and valid_ollama_digest(m.get('digest'))
         if settings.get('require_verified') and not evidence['verified']: raise ValueError('Ollama did not verify requested runtime settings before inference')
     elif set(requested)-{'context'}: raise ValueError('Generic endpoint cannot apply requested hardware settings')
     return evidence
@@ -117,6 +117,9 @@ def ollama_runtime_version(ep):
         return value if isinstance(value,str) and 0<len(value)<=128 and value.strip()==value else None
     except (requests.RequestException,ValueError,OSError):
         return None
+
+def valid_context(value):
+    return type(value) is int and value>0
 
 def valid_ollama_digest(value):
     import re
@@ -130,12 +133,12 @@ def after(ep,model,settings,evidence):
         try:
             matches=[m for m in fetch(ep,'/api/ps').get('models',[]) if model in (m.get('name'),m.get('model'))]
             if len(matches)==1:
-                m=matches[0]; evidence['readback']=m; evidence['verified']=bool(evidence['verified'] and m.get('context_length')==settings.get('context',4096) and not (set(evidence['requested'])-{'context'}) and valid_ollama_digest(m.get('digest')) and evidence.get('pre_readback',{}).get('digest')==m.get('digest'))
+                m=matches[0]; evidence['readback']=m; evidence['verified']=bool(evidence['verified'] and valid_context(m.get('context_length')) and m.get('context_length')==settings.get('context',4096) and not (set(evidence['requested'])-{'context'}) and valid_ollama_digest(m.get('digest')) and evidence.get('pre_readback',{}).get('digest')==m.get('digest'))
             else: evidence['verified']=False
         except (requests.RequestException,ValueError): evidence['verified']=False
     if kind(ep)=='llamacpp':
         try:
-            props=fetch(root(ep),evidence.get('props_path','/props')); cfg=props.get('default_generation_settings',{}); evidence['verified']=bool(evidence['verified'] and cfg.get('n_ctx',props.get('n_ctx'))==evidence['applied'].get('context') and props.get('model_path')==evidence.get('model_path') and props.get('build_info')==evidence.get('build_info'))
+            props=fetch(root(ep),evidence.get('props_path','/props')); cfg=props.get('default_generation_settings',{}); evidence['verified']=bool(evidence['verified'] and valid_context(cfg.get('n_ctx',props.get('n_ctx'))) and cfg.get('n_ctx',props.get('n_ctx'))==evidence['applied'].get('context') and props.get('model_path')==evidence.get('model_path') and props.get('build_info')==evidence.get('build_info'))
             if ep.get('managed'):
                 from .managed import identity_for
                 current=identity_for(ep,model)
@@ -144,7 +147,12 @@ def after(ep,model,settings,evidence):
     return evidence
 
 def telemetry(d,stats):
-    t=d.get('timings') or {}; s=d.get('stats') or {}; stats.update({k:v for k,v in t.items() if isinstance(v,(int,float))}); stats.update({k:v for k,v in s.items() if isinstance(v,(int,float))})
+    import math
+    for key in ('timings','stats'):
+        values=d.get(key)
+        if values is None: continue
+        if not isinstance(values,dict): raise ValueError('Invalid telemetry object')
+        stats.update({k:v for k,v in values.items() if type(v) is int or (type(v) is float and math.isfinite(v))})
 
 def inventory_v2(ep):
     backend=kind(ep)
