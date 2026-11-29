@@ -387,13 +387,18 @@ def release_owned_instances(registry):
 
 def run_queue(stop_worker=None):
     stop_worker=stop_worker or threading.Event()
+    # Scan once at startup for durable queued work. Thereafter producers
+    # persist jobs before signalling WAKE; clear before scanning so a signal
+    # during a scan remains pending for the next pass.
     while not stop_worker.is_set():
-        WAKE.wait(.5); WAKE.clear()
+        WAKE.clear()
         for candidate in reversed(rows('job')):
             if stop_worker.is_set(): return
+            if candidate.get('status')!='queued': continue
             with LOCK:
-                job=get('job',candidate['id']); jid=job['id']
-                if job['status']!='queued': continue
+                job=get('job',candidate['id'])
+                if not job or job['status']!='queued': continue
+                jid=job['id']
                 job['status']='running'; put('job',jid,job)
                 execution_event=threading.Event(); ACTIVE_CANCEL[jid]=execution_event; WORKER_ACTIVE.set()
             def cancelled():
@@ -499,3 +504,7 @@ def run_queue(stop_worker=None):
                 with LOCK:
                     if ACTIVE_CANCEL.get(jid) is execution_event: del ACTIVE_CANCEL[jid]
                     WORKER_ACTIVE.clear()
+        # A bounded event wait checks an externally supplied stop event even
+        # when its caller does not signal WAKE. No database polling while idle.
+        while not stop_worker.is_set() and not WAKE.wait(.5):
+            pass

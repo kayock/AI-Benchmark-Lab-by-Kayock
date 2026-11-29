@@ -38,4 +38,7 @@ Make context identifiers/codes, Python exception class names and chemical symbol
 ## Batch 7
 Validate restricted expression syntax even in unreachable branches, reject rebinding function-interpreter builtins and unsupported static syntax, require ordinary completion in production text-agent scoring, and advance scoring revision to restricted-syntax-v3. Add independent generated coding, synthesis reference, and all twelve agent scenario checks. CI pending. No host code execution is introduced.
 
+## Batch 8
+Operator reported batch 7 CI passed. Remove periodic idle job-history scans: startup scans durable queued jobs, subsequent scans follow producer wake signals. Retain bounded event wait for stop-only callers and recheck queued candidates under lock; avoid reloading historical jobs. Add deterministic event/scan-count, signal-during-scan and stale-candidate regressions. CI pending. Historical scan on actual wake and hardware sampling optimization remain open.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.
