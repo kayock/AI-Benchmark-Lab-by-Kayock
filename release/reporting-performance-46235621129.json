@@ -1,0 +1,87 @@
+{
+  "source_commit": "a5c92c125f3867821b044c95ca86ab9fb64fe69e",
+  "workflow_run": 46235621129,
+  "job_id": 141260876709,
+  "jobs": 100,
+  "json_export": {
+    "new": {
+      "median_python_peak_bytes": 136531,
+      "median_seconds": 0.09955080599999988,
+      "trials": [
+        {
+          "python_peak_bytes": 136531,
+          "seconds": 0.0974091250000022
+        },
+        {
+          "python_peak_bytes": 136531,
+          "seconds": 0.09955080599999988
+        },
+        {
+          "python_peak_bytes": 136531,
+          "seconds": 0.10061577299999769
+        }
+      ]
+    },
+    "old": {
+      "median_python_peak_bytes": 22020861,
+      "median_seconds": 0.0905743259999987,
+      "trials": [
+        {
+          "python_peak_bytes": 22020797,
+          "seconds": 0.0905743259999987
+        },
+        {
+          "python_peak_bytes": 22021517,
+          "seconds": 0.09227860000000021
+        },
+        {
+          "python_peak_bytes": 22020861,
+          "seconds": 0.08673188699999912
+        }
+      ]
+    }
+  },
+  "method": "Three alternating trials; tracemalloc Python allocations, not process RSS; synthetic records; excludes HTTP transfer.",
+  "payload_chars": 16384,
+  "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+  "python": "3.12.16",
+  "ranking": {
+    "new": {
+      "median_python_peak_bytes": 523482,
+      "median_seconds": 0.1229721820000016,
+      "trials": [
+        {
+          "python_peak_bytes": 523594,
+          "seconds": 0.1293996479999997
+        },
+        {
+          "python_peak_bytes": 523322,
+          "seconds": 0.12278518500000146
+        },
+        {
+          "python_peak_bytes": 523482,
+          "seconds": 0.1229721820000016
+        }
+      ]
+    },
+    "old": {
+      "median_python_peak_bytes": 10936248,
+      "median_seconds": 0.14276286199999788,
+      "trials": [
+        {
+          "python_peak_bytes": 11647458,
+          "seconds": 0.18083252599999966
+        },
+        {
+          "python_peak_bytes": 10936248,
+          "seconds": 0.14276286199999788
+        },
+        {
+          "python_peak_bytes": 10924176,
+          "seconds": 0.14251297200000224
+        }
+      ]
+    }
+  },
+  "runs": 600
+}

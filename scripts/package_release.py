@@ -12,7 +12,7 @@ ROOT_FILES={'VERSION','README.md','CHANGELOG.md','COMPLETION.md','LICENSE','conf
 SOURCE_DIRS={'lab','tests','browser_tests','scripts','static'}
 def permitted(name):
     path=PurePosixPath(name)
-    return name in ROOT_FILES or name in {'locks/linux-3.10.txt','locks/linux-3.12.txt','locks/windows-3.10.txt','locks/windows-3.12.txt'} or (len(path.parts)>1 and path.parts[0] in SOURCE_DIRS and path.suffix in ('.py','.html','.css','.js') and not any(x.startswith('.') or x=='__pycache__' for x in path.parts))
+    return name in ROOT_FILES or name=='release/reporting-performance-46235621129.json' or name in {'locks/linux-3.10.txt','locks/linux-3.12.txt','locks/windows-3.10.txt','locks/windows-3.12.txt'} or (len(path.parts)>1 and path.parts[0] in SOURCE_DIRS and path.suffix in ('.py','.html','.css','.js') and not any(x.startswith('.') or x=='__pycache__' for x in path.parts))
 def validate_archive_names(names):
     """Reject names with ambiguous or unsafe extraction on Windows or POSIX."""
     seen={}
