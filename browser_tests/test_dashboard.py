@@ -142,3 +142,40 @@ def test_seeded_queue_submission(dashboard):
         expect(page.locator('#notice')).to_contain_text('Benchmark queued')
         assert submitted[0]['order_seed']==0
         browser.close()
+
+def test_endpoint_refresh_does_not_replace_search_catalog(dashboard):
+    with sync_playwright() as p:
+        browser=p.chromium.launch()
+        page=browser.new_page()
+        page.route('**/api/models',lambda route:route.fulfill(json=[{'id':'stored','name':'Stored fixture','source':'local-gguf'}]))
+        page.route('**/api/discover?*',lambda route:route.fulfill(json=[{'id':'search','name':'Search fixture','source':'huggingface'}]))
+        page.goto(dashboard)
+        page.get_by_role('button',name='Discovery',exact=True).click()
+        expect(page.locator('#models')).to_contain_text('Stored fixture')
+        page.evaluate('discover()')
+        expect(page.locator('#models')).to_contain_text('Search fixture')
+        page.evaluate('loadEndpoints()')
+        expect(page.locator('#models')).to_contain_text('Search fixture')
+        assert page.evaluate('storedCatalog[0].id')=='stored'
+        browser.close()
+
+def test_custom_optimization_forwards_cases(dashboard):
+    with sync_playwright() as p:
+        browser=p.chromium.launch()
+        page=browser.new_page()
+        submitted=[]
+        def submit(route):
+            submitted.append(route.request.post_data_json)
+            route.fulfill(json={'id':'fixture'})
+        page.route('**/api/optimization',submit)
+        page.on('dialog',lambda dialog:dialog.accept())
+        page.goto(dashboard)
+        page.get_by_role('button',name='Benchmark',exact=True).click()
+        expect(page.locator('#targetEp option').first).to_be_attached()
+        page.locator('#targetModel').fill('fixture-model')
+        page.locator('#mode').select_option('custom')
+        page.locator('#custom').fill('[["math","Return 2","2"]]')
+        page.evaluate('startOptimization()')
+        expect(page.locator('#notice')).to_contain_text('Optimization queued')
+        assert submitted[0]['cases']==[['math','Return 2','2']]
+        browser.close()

@@ -104,4 +104,7 @@ CI 46225935664 failed the query-plan assertion in every backend matrix (557 pass
 ## Batch 29
 CI 46226156854 passed the indexed queue correction, including bounded SQL instruction counts. Remove unbounded advertised trial-count range allocation from historical leaderboard coverage, group category records in one pass, compute quartiles once, reuse shared mapping helper and calculate recommendation host identity once per request. Add six regression cases for huge/sparse trial counts, valid coverage and host-key reuse. Preserve ranking/cohort semantics for valid inputs. CI pending; full history materialization and measured timing remain open.
 
+## Batch 30
+CI 46226868526 passed reporting repairs. Separate persisted catalog data from search results so backend endpoint refresh does not overwrite discovery results; keep installed and managed model choices sourced from stored catalog, guard download-status responses against stale completion, and forward custom optimization cases. Add two real-browser regressions with intercepted fixture API requests. Shared catalog fetch races and background polling behavior still require further review; CI pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.
