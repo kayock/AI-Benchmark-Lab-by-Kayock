@@ -74,6 +74,24 @@ def open_download(url,headers,cancel,timeout=(10,60)):
         finally: response.close()
     raise ValueError('Too many download redirects')
 
+def recover_publication(final,partial,item,cancel):
+    """Recheck both links after hashing an interrupted publication."""
+    def linked_stamp(path):
+        info=path_stat(path)
+        if path.is_symlink() or not stat.S_ISREG(info.st_mode) or info.st_nlink!=2:
+            raise ValueError('Interrupted publication identity changed')
+        return (info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns,info.st_ctime_ns)
+    before=linked_stamp(final)
+    if linked_stamp(partial)!=before or before[2]!=item['size'] or digest(final,cancel)!=item['sha256'].lower():
+        raise ValueError('Interrupted publication failed verification')
+    if cancel(): raise InterruptedError('Download cancelled; files retained')
+    if linked_stamp(final)!=before or linked_stamp(partial)!=before:
+        raise ValueError('Interrupted publication identity changed')
+    partial.unlink()
+    after=partial_stamp(final)
+    if after is None or after[:4]!=before[:4]:
+        raise ValueError('Interrupted publication changed after unlink')
+
 def download_model(model, progress=lambda event: None, cancel=lambda: False):
     if model.get('source')!='huggingface' or model.get('incomplete_shards') or not model.get('files'):
         raise ValueError('Complete discovered Hugging Face model required')
@@ -103,8 +121,7 @@ def download_model(model, progress=lambda event: None, cancel=lambda: False):
             partial=final.with_suffix('.gguf.part')
             if final.is_symlink() or partial.is_symlink(): raise ValueError('Symbolic link in download destination')
             if final.is_file() and partial.is_file() and final.samefile(partial) and final.stat().st_nlink==2:
-                if final.stat().st_size!=item['size'] or digest(final,cancel)!=item['sha256'].lower(): raise ValueError('Interrupted publication failed verification')
-                partial.unlink()
+                recover_publication(final,partial,item,cancel)
             if any(p.exists() and (not p.is_file() or p.stat().st_nlink!=1) for p in (final,partial)): raise ValueError('Unsafe non-regular or linked destination')
             if final.exists():
                 before=partial_stamp(final)
