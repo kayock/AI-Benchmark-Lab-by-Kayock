@@ -74,4 +74,7 @@ CI 46223026675 passed the second catalog correction. Serialize local scan observ
 ## Batch 19
 Batch 18 CI 46223293211 passed. Replace eager os.walk enumeration with budgeted scandir iteration; count all entries including links, reject invalid budgets, avoid following symlink entries, check file identity before/during/after bounded metadata reads, and suppress absence reconciliation when observed directories change. Add six regressions. Partial scan ordering can differ because enumeration stops at the budget instead of sorting an unbounded directory. Best-effort stat checks are not a filesystem snapshot or a content hash and cannot eliminate all external mutation races. CI pending.
 
+## Batch 19 correction
+CI 46223535022 passed Linux, installers, browser and package but both Windows pytest jobs failed six local-scan tests (511 passed in Windows 3.12). The likely cause is Windows DirEntry.stat returning incomplete device/inode identity compared with lstat/fstat. Use directory-entry methods only for classification and obtain candidate identity from fresh path lstat on every platform. Keep all before/during/after identity checks and add a regression that refuses reliance on directory-entry stat. Windows confirmation pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.

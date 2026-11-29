@@ -69,13 +69,17 @@ def _scan_local(directory, max_entries):
                         break
                     scanned+=1
                     try:
-                        st=entry.stat(follow_symlinks=False)
-                        if stat.S_ISDIR(st.st_mode):
+                        # DirEntry.stat on Windows may omit device/inode identity.
+                        # Use it only to classify entries, not as identity evidence.
+                        if entry.is_symlink(): continue
+                        if entry.is_dir(follow_symlinks=False):
                             children.append(Path(entry.path))
                             continue
                         name=entry.name
-                        if not stat.S_ISREG(st.st_mode) or not name.lower().endswith('.gguf') or 'mmproj' in name.lower(): continue
+                        if not name.lower().endswith('.gguf') or 'mmproj' in name.lower(): continue
                         p=Path(entry.path)
+                        st=p.lstat()
+                        if not stat.S_ISREG(st.st_mode): continue
                         match=SHARD.search(name)
                         key=str(p.with_name(name[:match.start()]+'.gguf')) if match else str(p)
                         groups.setdefault(key,[]).append((int(match[1]) if match else 1,int(match[2]) if match else 1,p,st))

@@ -54,3 +54,27 @@ def test_directory_change_preserves_absence_evidence(tmp_path,monkeypatch):
 def test_invalid_entry_budget(tmp_path,budget):
     with pytest.raises(ValueError,match='budget'):
         local_models.scan_local(str(tmp_path),budget)
+
+def test_scan_does_not_use_directory_entry_stat_as_file_identity(tmp_path,monkeypatch):
+    monkeypatch.setattr(core,'DB',tmp_path/'catalog.db')
+    core.init()
+    (tmp_path/'m.gguf').write_bytes(b'fixture')
+    original=local_models.os.scandir
+    class Entry:
+        def __init__(self,entry):
+            self.entry=entry
+        def __getattr__(self,key):
+            return getattr(self.entry,key)
+        def stat(self,*args,**kwargs):
+            raise AssertionError('Directory-entry stat is not reliable file identity')
+    class Entries:
+        def __init__(self,path): self.inner=original(path)
+        def __enter__(self): return self
+        def __exit__(self,*args): self.inner.close()
+        def __iter__(self):
+            for entry in self.inner: yield Entry(entry)
+    monkeypatch.setattr(local_models.os,'scandir',Entries)
+    result=local_models.scan_local(str(tmp_path))
+    assert len(result['models'])==1
+    assert not result['incomplete']
+    assert result['models'][0]['local_present']
