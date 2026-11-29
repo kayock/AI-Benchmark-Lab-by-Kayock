@@ -59,4 +59,7 @@ Batch 12 CI 46221195058 passed; Ubuntu 3.12 reported 466 passing tests. Consolid
 ## Batch 14
 Batch 13 CI 46221445543 passed; Ubuntu 3.12 reported 471 passing tests. Reject invalid sysfs memory/utilization, exclude impossible GPU/RAM capacity from fit decisions, use only positive integer context limits with valid architecture fallback, and safely sort unknown model sizes and malformed tags. Add 24 regression cases. CI pending; physical hardware evidence remains outstanding.
 
+## Batch 15
+Batch 14 CI 46221720338 passed. Bound repository file listings to 20,000 entries, reject malformed listings, validate shard numbering without allocating advertised-count lists, suppress direct download links for incomplete sets, reject aggregate size overflow, and reuse repository-level metadata. Add 13 regression cases. Oversized repositories are skipped rather than partially cataloged; this is a deliberate discovery limit, not a download size restriction. CI pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.
