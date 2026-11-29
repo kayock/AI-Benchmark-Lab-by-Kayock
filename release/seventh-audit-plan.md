@@ -68,4 +68,7 @@ CI 46222426699 failed to compile lab/upgrade.py at line 199: the previous edit t
 ## Batch 15 second correction
 CI 46222528423 failed at line 271 due to a duplicate source suffix inserted by the same replacement-string interpolation defect. Remove the appended suffix; compare the entire unchanged prefix and post-grouping suffix to the last qualified source (allowing only the intended listing limit). Preserve shard tests and all intended catalog changes. Corrective CI pending.
 
+## Batch 18
+CI 46223026675 passed the second catalog correction. Serialize local scan observations and publication within the application process, atomically publish discovered records and reconcile absence in one SQLite transaction, and avoid advertised shard-count allocations. Add rollback, partial scan and concurrency regressions. CI pending. Filesystem mutation during observation and bounded directory enumeration remain open.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.
