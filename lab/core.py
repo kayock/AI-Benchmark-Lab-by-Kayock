@@ -16,10 +16,16 @@ def transaction():
         with c:
             yield c
 
+# Guard JSON extraction so legacy malformed records cannot break index creation.
+JOB_STATUS_SQL="CASE WHEN json_valid(body) THEN json_extract(body,'$.status') END"
+ACTIVE_JOB_SQL="("+JOB_STATUS_SQL+" IN ('queued','running') OR NOT json_valid(body))"
+
 def init():
     with transaction() as c:
         c.executescript('''PRAGMA journal_mode=WAL;
         CREATE TABLE IF NOT EXISTS records(kind TEXT,id TEXT,body TEXT,PRIMARY KEY(kind,id));''')
+        c.execute("CREATE INDEX IF NOT EXISTS queue_status_v1 ON records(("+JOB_STATUS_SQL+")) WHERE kind='job'")
+        c.execute("CREATE INDEX IF NOT EXISTS active_jobs_v1 ON records(id) WHERE kind='job' AND "+ACTIVE_JOB_SQL)
 def encode_record(body):
     """Reject new nonfinite JSON; preserve existing legacy records on disk."""
     return json.dumps(body,allow_nan=False)
@@ -54,9 +60,6 @@ def get(kind,id):
     return json.loads(r[0]) if r else None
 def rows(kind):
     with transaction() as c: return [json.loads(r[0]) for r in c.execute('SELECT body FROM records WHERE kind=? ORDER BY rowid DESC',(kind,))]
-# Project status in SQLite without decoding historical task payloads in Python.
-JOB_STATUS_SQL="CASE WHEN json_valid(body) THEN json_extract(body,'$.status') END"
-
 def queued_job_ids():
     with transaction() as c:
         return [r[0] for r in c.execute("SELECT id FROM records WHERE kind='job' AND "+JOB_STATUS_SQL+"='queued' ORDER BY rowid ASC")]
@@ -64,7 +67,7 @@ def queued_job_ids():
 def has_active_jobs():
     with transaction() as c:
         # Fail closed if a malformed historical job prevents reliable status.
-        return c.execute("SELECT 1 FROM records WHERE kind='job' AND ("+JOB_STATUS_SQL+" IN ('queued','running') OR NOT json_valid(body)) LIMIT 1").fetchone() is not None
+        return c.execute("SELECT 1 FROM records WHERE kind='job' AND "+ACTIVE_JOB_SQL+" LIMIT 1").fetchone() is not None
 
 def failed_job_tasks(job_id,task_count):
     """Read only completion status for the exact expected run IDs.

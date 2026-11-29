@@ -95,4 +95,7 @@ CI 46224589051 failed one nesting regression on each Python 3.12 matrix (550 pas
 ## Batch 26
 Batch 25 CI passed per operator confirmation. Project queued job IDs and active status in SQLite instead of decoding every historical task payload on worker wake or six backend-idle guards. Preserve oldest-first order and locked status recheck, fail closed on malformed JSON for backend mutation guards, and update deterministic worker fixtures. Add two regressions including 100 historical jobs with task payloads and malformed records. SQL still examines stored job rows; indexed status projection and measured timing remain open. CI pending.
 
+## Batch 27
+CI 46225757552 passed batch 26. Add idempotent SQLite partial indexes for job status and active/malformed jobs during initialization; preserve existing records and row order. Guard JSON extraction during indexing to tolerate malformed legacy JSON. Add three regressions covering legacy upgrade, status transitions and query-plan index selection. Startup index construction has a one-time cost and each job write maintains indexes. Timing measurements and CI remain pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.
