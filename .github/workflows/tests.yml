@@ -45,11 +45,17 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - if: runner.os == 'Linux'
+        env:
+          LAB_INSTALL_PYTHON: python
         run: sh install.sh
       - if: runner.os == 'Windows'
+        env:
+          LAB_INSTALL_PYTHON: python
         shell: cmd
         run: install.bat
       - run: python scripts/installer_smoke.py
+        env:
+          LAB_EXPECT_PYTHON: ${{ matrix.python }}
       - name: Audit installed runtime dependencies
         timeout-minutes: 5
         run: python scripts/audit_dependencies.py .venv/.lab-install-complete
@@ -66,7 +72,7 @@ jobs:
           python -m zipfile -e dist/*.zip /tmp/lab-package-check
           cd /tmp/lab-package-check/AI-Benchmark-Lab-$(cat "$GITHUB_WORKSPACE/VERSION")
           sh install.sh
-          python scripts/installer_smoke.py
+          LAB_EXPECT_PYTHON=3.12 python scripts/installer_smoke.py
           python scripts/audit_dependencies.py .venv/.lab-install-complete
       - uses: actions/upload-artifact@v4
         with:

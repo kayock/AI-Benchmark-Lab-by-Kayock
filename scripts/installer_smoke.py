@@ -3,6 +3,7 @@ import json
 import os
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.request
@@ -12,6 +13,11 @@ ROOT=Path(__file__).resolve().parents[1]
 installer=['cmd.exe','/d','/c','install.bat'] if os.name=='nt' else ['sh','install.sh']
 marker=ROOT/'.venv/.lab-install-complete'
 before=marker.read_bytes()
+expected=os.environ.get('LAB_EXPECT_PYTHON')
+actual='.'.join(map(str,json.loads(before)['python'][:2]))
+if expected and actual!=expected:
+    raise RuntimeError(f'Installer Python mismatch: expected {expected}, got {actual}')
+print('Installed Python version:',actual)
 subprocess.run(installer,cwd=ROOT,check=True,timeout=60)
 assert marker.read_bytes()==before
 print('Existing environment verification passed without marker replacement')

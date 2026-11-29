@@ -11,7 +11,7 @@ if [ -e .venv ] || [ -L .venv ]; then
     .venv/bin/python scripts/verify_install.py
     exit $?
 fi
-python3 -m venv .venv
+"${LAB_INSTALL_PYTHON:-python3}" -m venv .venv
 .venv/bin/python -m pip install --only-binary=:all: -c constraints.txt --upgrade pip
 .venv/bin/python -m pip install --only-binary=:all: -c constraints.txt -r requirements.txt
 # Runtime packages use wheels; setuptools is not a runtime dependency.
