@@ -379,11 +379,10 @@ def run_queue(stop_worker=None):
     # during a scan remains pending for the next pass.
     while not stop_worker.is_set():
         WAKE.clear()
-        for candidate in reversed(rows('job')):
+        for candidate_id in queued_job_ids():
             if stop_worker.is_set(): return
-            if candidate.get('status')!='queued': continue
             with LOCK:
-                job=get('job',candidate['id'])
+                job=get('job',candidate_id)
                 if not job or job['status']!='queued': continue
                 jid=job['id']
                 job['status']='running'; put('job',jid,job)

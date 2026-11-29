@@ -92,4 +92,7 @@ CI 46224413939 passed the portable download filename repair. Consolidate identic
 ## Batch 24 correction
 CI 46224589051 failed one nesting regression on each Python 3.12 matrix (550 passed each); Python 3.10 and ancillary jobs passed. Python decoder recursion thresholds are version dependent. Explicitly reject container nesting beyond 128 levels using iterative depth-first traversal with depth-bounded auxiliary memory; retain decoder recursion-error handling and all strict JSON checks. Add boundary and wide-input regressions. This is a deliberate new input limit affecting both metadata and benchmark scoring; ordinary shallow documents retain behavior. Corrective CI pending.
 
+## Batch 26
+Batch 25 CI passed per operator confirmation. Project queued job IDs and active status in SQLite instead of decoding every historical task payload on worker wake or six backend-idle guards. Preserve oldest-first order and locked status recheck, fail closed on malformed JSON for backend mutation guards, and update deterministic worker fixtures. Add two regressions including 100 historical jobs with task payloads and malformed records. SQL still examines stored job rows; indexed status projection and measured timing remain open. CI pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.

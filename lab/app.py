@@ -18,7 +18,7 @@ EXPERIMENT_DONE.set()
 BACKEND_OPERATION=threading.Event()
 
 def require_idle_backend():
-    if BACKEND_OPERATION.is_set() or not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')):
+    if BACKEND_OPERATION.is_set() or not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or has_active_jobs():
         raise HTTPException(409,'Finish active benchmarks, experiments and model operations first')
 
 @asynccontextmanager
@@ -453,7 +453,7 @@ def managed_start(body:dict):
     if body.get('confirm') is not True or not isinstance(body.get('id'),str):
         raise HTTPException(400,'Explicit managed launch confirmation required')
     with LOCK:
-        if BACKEND_OPERATION.is_set() or not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')):
+        if BACKEND_OPERATION.is_set() or not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or has_active_jobs():
             raise HTTPException(409,'Wait until queued benchmarks and experiments finish before launching a server')
         try: return start(get('model',body['id']),body.get('context',4096),body.get('gpu_layers',0),body.get('port',18081))
         except (ValueError,OSError) as exc: raise HTTPException(400,str(exc))
@@ -463,7 +463,7 @@ def managed_stop(body:dict):
     from .managed import stop
     if body.get('confirm') is not True: raise HTTPException(400,'Explicit stop confirmation required')
     with LOCK:
-        if BACKEND_OPERATION.is_set() or not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')):
+        if BACKEND_OPERATION.is_set() or not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or has_active_jobs():
             raise HTTPException(409,'Finish or cancel queued benchmarks and experiments before stopping the managed server')
         return stop()
 
@@ -477,7 +477,7 @@ def managed_experiment(body:dict):
     if set(settings)-{'context','max_tokens','temperature','timeout','seed'}:
         raise HTTPException(400,'Unsupported experiment settings')
     with LOCK:
-        if BACKEND_OPERATION.is_set() or not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')) or managed.status()['running']:
+        if BACKEND_OPERATION.is_set() or not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or has_active_jobs() or managed.status()['running']:
             raise HTTPException(409,'Experiment requires idle queue and no running managed server')
         EXPERIMENT_CANCEL.clear()
         EXPERIMENT_DONE.clear()
@@ -497,7 +497,7 @@ def ollama_experiment(body:dict):
     with LOCK:
         ep=get('endpoint',body['endpoint'])
         if not ep or kind(ep)!='ollama' or ep.get('type')!='ollama': raise HTTPException(400,'Ollama endpoint required')
-        if BACKEND_OPERATION.is_set() or not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')):
+        if BACKEND_OPERATION.is_set() or not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or has_active_jobs():
             raise HTTPException(409,'Experiment requires idle queue')
         EXPERIMENT_CANCEL.clear()
         EXPERIMENT_DONE.clear()
@@ -517,7 +517,7 @@ def backend_experiment(body:dict):
         ep=get('endpoint',body['endpoint'])
         if not ep or kind(ep) not in ('lmstudio','llamacpp') or ep.get('managed'):
             raise HTTPException(400,'External LM Studio or llama.cpp router required')
-        if BACKEND_OPERATION.is_set() or not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or any(j.get('status') in ('queued','running') for j in rows('job')):
+        if BACKEND_OPERATION.is_set() or not EXPERIMENT_DONE.is_set() or WORKER_ACTIVE.is_set() or has_active_jobs():
             raise HTTPException(409,'Experiment requires idle queue')
         EXPERIMENT_CANCEL.clear()
         EXPERIMENT_DONE.clear()

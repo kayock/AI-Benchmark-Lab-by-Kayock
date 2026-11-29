@@ -54,6 +54,18 @@ def get(kind,id):
     return json.loads(r[0]) if r else None
 def rows(kind):
     with transaction() as c: return [json.loads(r[0]) for r in c.execute('SELECT body FROM records WHERE kind=? ORDER BY rowid DESC',(kind,))]
+# Project status in SQLite without decoding historical task payloads in Python.
+JOB_STATUS_SQL="CASE WHEN json_valid(body) THEN json_extract(body,'$.status') END"
+
+def queued_job_ids():
+    with transaction() as c:
+        return [r[0] for r in c.execute("SELECT id FROM records WHERE kind='job' AND "+JOB_STATUS_SQL+"='queued' ORDER BY rowid ASC")]
+
+def has_active_jobs():
+    with transaction() as c:
+        # Fail closed if a malformed historical job prevents reliable status.
+        return c.execute("SELECT 1 FROM records WHERE kind='job' AND ("+JOB_STATUS_SQL+" IN ('queued','running') OR NOT json_valid(body)) LIMIT 1").fetchone() is not None
+
 def failed_job_tasks(job_id,task_count):
     """Read only completion status for the exact expected run IDs.
 

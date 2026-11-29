@@ -14,10 +14,10 @@ def test_idle_worker_only_reads_after_signal(monkeypatch):
             return False
     wake=Wake()
     monkeypatch.setattr(bench,'WAKE',wake)
-    def rows(kind):
-        scans.append(kind)
-        return [{'id':'old','status':'completed'},{'id':'cancelled','status':'cancelled'}]
-    monkeypatch.setattr(bench,'rows',rows)
+    def queued():
+        scans.append('job')
+        return []
+    monkeypatch.setattr(bench,'queued_job_ids',queued)
     def get(*args): raise AssertionError('Historical jobs must not be reloaded')
     monkeypatch.setattr(bench,'get',get)
     bench.run_queue(stop)
@@ -29,19 +29,19 @@ def test_signal_during_scan_is_not_lost(monkeypatch):
     wake=threading.Event()
     scans=[]
     monkeypatch.setattr(bench,'WAKE',wake)
-    def rows(kind):
-        scans.append(kind)
+    def queued():
+        scans.append('job')
         if len(scans)==1: wake.set()
         else: stop.set()
         return []
-    monkeypatch.setattr(bench,'rows',rows)
+    monkeypatch.setattr(bench,'queued_job_ids',queued)
     bench.run_queue(stop)
     assert scans==['job','job']
 
 def test_stale_queued_candidate_rechecked(monkeypatch):
     stop=threading.Event()
     monkeypatch.setattr(bench,'WAKE',threading.Event())
-    monkeypatch.setattr(bench,'rows',lambda kind:[{'id':'j','status':'queued'}])
+    monkeypatch.setattr(bench,'queued_job_ids',lambda:['j'])
     def get(kind,jid):
         stop.set()
         return {'id':jid,'status':'cancelled'}
