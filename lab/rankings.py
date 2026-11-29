@@ -165,6 +165,13 @@ def leaderboard_data(jobs,runs):
             optimization_cohort=fingerprint({'cases':cases,'sampling':{k:v for k,v in settings.items() if k not in CONTROLS},'hardware':next(iter(hw)),'backend':rs[0]['runtime']['backend'],'runtime_build_identity':builds[0],'endpoint':ep,'endpoint_url':rs[0].get('endpoint_url'),'model':model,'version':rs[0].get('version','0.2.0'),'measurement_revision':measurement_revision,'scoring_revision':scoring_revision,'identity':next(iter(identities)),'cache_classes':cache_classes,'cache_turns':cache_turns,'cache_fractions':cache_fractions,'qualification':qualification,'protocols':[r.get('protocol') for r in rs]})
             output.append(dict(measurement_revision=measurement_revision,scoring_revision=scoring_revision,qualification=qualification,ranking_eligible=qualified,suite_mode=job.get('mode','legacy'),order_seed=job.get('order_seed'),order_policy=job.get('order_policy','legacy'),optimization_cohort=optimization_cohort,model=model,endpoint=ep,config=config,hardware=next(iter(hw)),cohort=cohort,job=job['id'],settings=settings,**metrics(rs),categories=categories,verification='verified' if qualified else 'observational',runtime=rs[0]['runtime']['applied'],cache_classes=cache_classes,cache_turns=cache_turns,cache_fractions=cache_fractions,model_revision_evidence=rs[0].get('model_revision_evidence',{})))
     return sorted(output,key=lambda r:(r['cohort'],-(r['accuracy'] if r['accuracy'] is not None else -1)))
+def stored_leaderboard():
+    """Aggregate one completed job at a time; preserve global cohort ordering."""
+    output=[]
+    for job,runs in ranking_inputs():
+        output.extend(leaderboard_data([job],runs))
+    return sorted(output,key=lambda r:(r['cohort'],-(r['accuracy'] if r['accuracy'] is not None else -1)))
+
 def csv_runs(runs):
     fields=['id','job','model','endpoint','category','difficulty','verification','status','score','ttft_s','generation_tps','prompt_tps','completion_tokens','prompt_tokens','total_s','load_s','prompt','response','expected','scoring','error','settings','runtime','telemetry','case_id','trial','fingerprint','queue_index','order_seed','order_policy','model_identity','model_revision_evidence','runtime_build_identity','backend_stats','usage','turn_metrics','interaction_turns','observed_visible_chars_per_wall_s','hardware','protocol','version','measurement_revision','scoring_revision','endpoint_url']; buf=io.StringIO(); w=csv.DictWriter(buf,fieldnames=fields,extrasaction='ignore'); w.writeheader()
     for r in runs:

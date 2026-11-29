@@ -5,7 +5,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from .core import *
 from .bench import *
 from .upgrade import ranked_recommendations, discover_v2, TASK_CATEGORIES, PRECISION, enrich_model
-from .rankings import leaderboard_data, csv_runs
+from .rankings import leaderboard_data, csv_runs, stored_leaderboard
 from .adapters import inventory_v2, kind
 from itertools import product
 from fastapi.responses import Response
@@ -155,7 +155,7 @@ def models(): return rows('model')
 def recommendations(context:int=4096,kv_mib:int|None=None,workload:str='conversation',precision:str='f16',placement:str='gpu'):
     if not 1<=context<=2000000 or (kv_mib is not None and kv_mib<0) or workload not in TASK_CATEGORIES or precision not in PRECISION or placement not in ('cpu','gpu'): raise HTTPException(400,'Invalid recommendation options')
     from .upgrade import managed_recommendation_models
-    return ranked_recommendations(managed_recommendation_models(rows('model')),hardware(),rows('run'),workload,context,precision,placement,kv_mib*2**20 if kv_mib is not None else None,jobs=rows('job'))
+    return ranked_recommendations(managed_recommendation_models(rows('model')),hardware(),[],workload,context,precision,placement,kv_mib*2**20 if kv_mib is not None else None,groups=stored_leaderboard())
 @app.get('/api/cases')
 def cases(): return CASES
 def validate_settings(s):
@@ -297,7 +297,7 @@ def diagnostics():
 
 @app.get('/api/leaderboard')
 def leaderboard():
-    return leaderboard_data(rows('job'),rows('run'))
+    return stored_leaderboard()
 @app.get('/api/export.csv')
 def export_csv(): return Response(csv_runs(rows('run')+rows('attempt')),media_type='text/csv',headers={'Content-Disposition':'attachment; filename="benchmark-results.csv"'})
 @app.get('/api/version')

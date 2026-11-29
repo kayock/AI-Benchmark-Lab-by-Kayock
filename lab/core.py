@@ -64,6 +64,26 @@ def get(kind,id):
     return json.loads(r[0]) if r else None
 def rows(kind):
     with transaction() as c: return [json.loads(r[0]) for r in c.execute('SELECT body FROM records WHERE kind=? ORDER BY rowid DESC',(kind,))]
+def ranking_inputs():
+    """Yield completed jobs and their exact run records from one read snapshot.
+
+    Only one job's task payload and run records are materialized at a time.
+    Historical attempts and unrelated runs are not loaded for rankings.
+    """
+    with transaction() as c:
+        c.execute('BEGIN')
+        jobs=c.execute("SELECT body FROM records WHERE kind='job' AND "+JOB_STATUS_SQL+"='completed' ORDER BY rowid DESC")
+        for row in jobs:
+            job=json.loads(row[0])
+            if not isinstance(job,dict) or not isinstance(job.get('id'),str) or not isinstance(job.get('tasks'),list): continue
+            runs=[]
+            for start in range(0,len(job['tasks']),500):
+                ids=[job['id']+':'+str(i) for i in range(start,min(start+500,len(job['tasks'])))]
+                placeholders=','.join('?' for _ in ids)
+                for record in c.execute("SELECT body FROM records WHERE kind='run' AND id IN ("+placeholders+")",ids):
+                    runs.append(json.loads(record[0]))
+            yield job,runs
+
 def queued_job_ids():
     with transaction() as c:
         return [r[0] for r in c.execute(QUEUED_IDS_QUERY)]

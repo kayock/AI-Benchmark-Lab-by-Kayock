@@ -150,9 +150,9 @@ def repeated_job_evidence(groups,cats):
     return (min(counts,default=0),statistics.mean(accuracies) if n and len(accuracies)==n else None,
             statistics.median(speeds) if n and len(speeds)==n else None,n)
 
-def ranked_recommendations(models,h,runs,task,context,precision,placement,fallback,jobs=None):
+def ranked_recommendations(models,h,runs,task,context,precision,placement,fallback,jobs=None,groups=None):
     from .rankings import leaderboard_data
-    groups=leaderboard_data(jobs or [],runs) if jobs else []
+    if groups is None: groups=leaderboard_data(jobs or [],runs) if jobs else []
     host_key=hardware_key(h)
     candidates=[g for g in groups if g.get('ranking_eligible') and g.get('hardware')==host_key and g.get('scored',0)>=5 and g['settings'].get('context',4096)==context and g['settings'].get('kv_precision','f16')==precision and g['settings'].get('kv_placement','gpu' if g['settings'].get('offload_kv_cache_to_gpu',True) else 'cpu')==placement]
     # Select one common comparison cohort by coverage, not by winning score.
