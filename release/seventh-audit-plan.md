@@ -155,4 +155,7 @@ CI 46234912685 passed bounded-memory history exports. Own temporary export clean
 ## Batch 46
 CI 46235182364: Python 3.10 passed both platforms; Python 3.12 had 590 passed and three failed export response fixtures on both platforms. Newer Starlette observes the immediate mock disconnect before body delivery. Make the mock receive wait for cancellation and explicitly declare ASGI 2.4. Verify interrupted send was actually reached and temporary file removed regardless of framework cancellation propagation. No production changes. CI pending.
 
+## Batch 47
+CI 46235401412 passed export cancellation fixture correction. Add a synthetic reporting comparison in a fresh temporary database with 100 completed jobs, 600 run records and 16 KiB response payloads. Compare full-history reference retrieval against current per-job ranking and incremental disk JSON export; require exact output parity and report three alternating trials of wall time and Python allocation peaks. No performance claims or timing thresholds until evidence is collected; tracemalloc is not process RSS, and synthetic results cannot predict physical model inference speed. Add required CI reporting-performance artifact. CI pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.
