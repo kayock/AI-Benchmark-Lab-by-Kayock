@@ -1,4 +1,4 @@
-# AI Benchmark Lab 0.8.6 — qualification report
+# AI Benchmark Lab 0.8.7 — qualification report
 
 **Engineering preview; not fully hardware-qualified.** GitHub main is authoritative. The version number distinguishes this integrated development release from historical archive 0.7.0. Historical feature adaptations are not a byte-for-byte merge.
 
@@ -82,3 +82,9 @@ CI 46235621129, commit a5c92c125f3867821b044c95ca86ab9fb64fe69e, passed all twel
 ## Seventh audit: measured streaming and cancellation overhead
 
 CI 46236681450, commit 54d144d91407384d65dd3ea2ed7c12ca50afdfe6, passed all twelve jobs. Three alternating trials parsed 2,000 identical synthetic events (248,890 bytes) with exact output parity. Median elapsed time for the current byte-read fallback was 130.499 ms; chunked parsing took 1.629 ms (approximately 80.1 times faster). For 5,000 isolated cancellation probes, median SQLite status retrieval took 782.265 ms and in-memory event checks took 0.341 ms (approximately 2,294 times faster). Complete trial evidence is retained in release/streaming-performance-46236681450.json. The parser comparison uses synthetic iter_content chunks, not live sockets, and cancellation probes isolate status lookup overhead. Neither benchmark compares historical executables or measures physical inference speed. Non-chunked responses retain the latency-safe byte-read fallback and blocked socket reads remain subject to existing timeouts.
+
+## 0.8.7 seventh-audit qualification
+
+Pre-release baseline ed07164c3414d5443933536fd61bfce789d2f57f, workflow https://github.com/kayock/AI-Benchmark-Lab-by-Kayock/actions/runs/46263605092, passed all twelve jobs. The accumulated regression inventory is 600 backend tests and nine Chromium tests. The release commit requires its own complete workflow. Installed application smoke tests on Windows/Linux Python 3.10/3.12 and extracted package now exercise a disposable legacy database, historical result/attempt preservation, interrupted job recovery, cooperative shutdown and backup restoration. Runtime dependencies on the four qualified combinations use committed exact wheel hashes, installed inventory and RECORD verification, and CI vulnerability checks. Other combinations remain version-constrained rather than hash-qualified. The complete audit register and synthetic performance reports accompany the archive.
+
+Remaining scope: live backend/model and physical hardware qualification, complete historical feature parity, exhaustive static analysis and coverage measurement, broad catalog interoperability, and uncontrolled external filesystem/runtime races are not certified. Metadata caching and checksum reuse were not enabled without stronger invalidation evidence. No claim of production readiness or exhaustive defect elimination is made. Existing context and timeout settings, historical records and prior release assets are preserved.

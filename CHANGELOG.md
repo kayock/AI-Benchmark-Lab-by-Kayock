@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.7 — seventh-audit performance and reliability
+
+- Reduce chunked parsing, cancellation status checks, idle queue scans, redundant hardware probes and repeated task setup; retain the latency-safe non-chunked fallback.
+- Require exact per-turn model identity and completion evidence; tighten answer-key scoring and restricted interpreters, with distinct measurement/scoring revisions and historical cohort isolation.
+- Improve queue indexes, snapshot consistency, bounded ranking and export processing, atomic local catalog publication, shared filesystem identity verification and download collision validation.
+- Validate capacity estimates and shard metadata; consolidate strict JSON and digest validation.
+- Split browser assets, coordinate catalog requests and preserve discovery results and custom optimization inputs.
+- Require exact runtime wheel locks on qualified Linux/Windows Python 3.10/3.12 combinations, verify installed inventory and hashes, audit vulnerabilities, and test disposable historical database migration and backup restoration.
+- Include reproducible synthetic reporting and streaming performance evidence; do not generalize it to physical inference.
+- Pre-release baseline ed07164 passed all twelve CI jobs (46263605092), with 600 backend tests and nine browser tests in the accumulated suite. Release commit requires its own full qualification.
+- Preserve historical records, prior release assets, configured context limits and inference timeouts. Live runtime and physical hardware qualification remain outstanding.
+
+
 ## 0.8.6 — sixth-audit integrity
 
 - Connect production GPU discovery to PCI reconciliation and validate portable fixtures.

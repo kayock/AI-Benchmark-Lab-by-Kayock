@@ -179,4 +179,10 @@ CI 46245500520 passed shared filesystem identity qualification. Restrict local a
 ## Batch 54
 CI 46246690067 passed catalog reconciliation. Extend actual installed application startup/shutdown smoke qualification with a disposable records-only legacy schema, preserving endpoint, model, completed job, result and attempt records; recover interrupted job as paused without inference. Verify API history/export parity, then restore the stopped database from its pre-start backup and compare every original record. This exercises database restore, not execution of the historic application binary, and does not touch the operator's installation. CI pending.
 
+## Batch 55 — release candidate
+CI 46263605092 passed all twelve jobs, including disposable legacy database restoration. Advance VERSION, README, CHANGELOG and COMPLETION to 0.8.7; include this register in the archive and authorize the existing gated prerelease workflow for 0.8.7 only. Prior tags and assets remain untouched. The release commit must pass all twelve jobs before publication.
+
+## Register disposition for engineering preview
+The batches above document implemented and qualified repairs in measurement, performance, consolidation, persistence, discovery, security, frontend, tests and installation. The broad phase checkboxes remain unchecked where full scope is not independently established. In particular, independent binary inspection of prior release assets, exhaustive static/coverage analysis and every historical test, real backend and hardware validation, complete catalog interoperability, metadata cache/checksum reuse and physical startup/inference performance are not certified. Cache/checksum reuse is deferred rather than risking stale identity evidence. Existing compatibility helpers and routes are retained. Publication is an engineering preview, not a claim of exhaustive completion. Final artifact/tag/checksum verification remains pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.
