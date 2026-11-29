@@ -15,7 +15,7 @@ def parse_prefix(data):
         if len(b)!=n: raise EOFError('Metadata prefix exhausted')
         return b
     def unpack(fmt): return struct.unpack('<'+fmt,read(struct.calcsize('<'+fmt)))[0]
-    def string(): return read(unpack('Q')).decode('utf-8','replace')
+    def string(): return read(unpack('Q')).decode('utf-8')
     def value(t,keep):
         if t in TYPES: return unpack(TYPES[t])
         if t==8: return string()

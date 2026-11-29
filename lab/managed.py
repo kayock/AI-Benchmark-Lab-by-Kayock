@@ -153,9 +153,11 @@ def status():
             if prior: result['prior_process']=prior; result['status']=prior['status']
         return result
 
-def stop():
+def stop(expected_generation=None):
     global CHILD, LOG_THREAD
     with LOCK:
+        if expected_generation is not None and STATE.get('generation')!=expected_generation:
+            raise ValueError('Managed cleanup generation changed; refusing stop')
         if CHILD is not None:
             if CHILD.poll() is None:
                 CHILD.terminate()
@@ -251,7 +253,7 @@ def start(model,context,gpu_layers,port,cancel=lambda:False):
                                 if data is not None and len(ids)==1:
                                     actual=(data.get('default_generation_settings') or {}).get('n_ctx',data.get('n_ctx'))
                                     reported=data.get('model_path')
-                                    if actual!=context or not reported or Path(reported).resolve()!=path:
+                                    if type(actual) is not int or actual!=context or not isinstance(reported,str) or not reported or Path(reported).resolve()!=path:
                                         raise ValueError('Managed server model/context readback mismatch')
                                     if CHILD.poll() is not None: raise ValueError('Managed server exited during startup')
                                     # Prove that the listening socket belongs to our child.

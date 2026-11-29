@@ -1,7 +1,7 @@
 """Explicit fresh-process versus resident-process experiment, never OS cache eviction."""
 from . import core, managed
 from .bench import infer, tool_turn_complete, completion_verified
-from .adapters import prepare, after
+from .adapters import prepare, after, valid_context
 from .version import VERSION
 
 def cold_warm(model,settings,gpu_layers,port,prompt,cancel=lambda:False):
@@ -11,11 +11,15 @@ def cold_warm(model,settings,gpu_layers,port,prompt,cancel=lambda:False):
     result={'id':str(core.uuid.uuid4()),'version':VERSION,'timestamp':core.now(),
             'scope':'Fresh server process versus resident server process; OS file cache is uncontrolled. Prompt cache is requested disabled, not assumed verified.',
             'settings':settings,'gpu_layers_requested':gpu_layers,'prompt':prompt,'status':'error','measurements':[]}
+    generation=None
     try:
         if cancel(): raise InterruptedError('Experiment cancelled')
         launch=managed.start(model,settings['context'],gpu_layers,port,cancel=cancel)
         result['startup']=launch
+        generation=launch.get('generation')
+        if not isinstance(generation,str) or not generation: raise ValueError('Managed launch generation unavailable')
         ep=core.get('endpoint',managed.ENDPOINT)
+        if not ep or ep.get('generation')!=generation: raise ValueError('Managed endpoint generation changed')
         for phase in ('fresh-process-first-request','resident-process-repeat'):
             if cancel(): raise InterruptedError('Experiment cancelled')
             managed.require_owned(ep)
@@ -32,7 +36,8 @@ def cold_warm(model,settings,gpu_layers,port,prompt,cancel=lambda:False):
     except Exception as exc:
         result['error']=str(exc)
     finally:
-        try: managed.stop()
+        try:
+            if generation: managed.stop(expected_generation=generation)
         except Exception as exc: result.update(status='error',cleanup_error=str(exc))
         core.put('experiment',result['id'],result)
     return result
@@ -88,12 +93,12 @@ def ollama_residency(ep,model,settings,prompt,allow_unload=False,cancel=lambda:F
             checkpoint()
             pre=resident()
             if phase=='nonresident-first-request' and pre is not None: raise ValueError('Model became resident before cold request')
-            if phase=='resident-repeat' and (pre is None or pre.get('context_length')!=settings.get('context',4096)): raise ValueError('Warm residency/context not verified')
+            if phase=='resident-repeat' and (pre is None or not valid_context(pre.get('context_length')) or pre.get('context_length')!=settings.get('context',4096)): raise ValueError('Warm residency/context not verified')
             measured=infer(ep,model,prompt,{**settings,'_keep_alive':'5m'},cancel)
             checkpoint()
             post_state=resident()
             current=exact(inventory('/api/tags'))
-            verified=bool(post_state and current and current.get('digest')==digest and post_state.get('context_length')==settings.get('context',4096) and measured.get('reported_model')==model and completion_verified(measured,settings,'ollama'))
+            verified=bool(post_state and current and current.get('digest')==digest and valid_context(post_state.get('context_length')) and post_state.get('context_length')==settings.get('context',4096) and measured.get('reported_model')==model and completion_verified(measured,settings,'ollama'))
             result['measurements'].append({'phase':phase,'before':pre,'after':post_state,'result':measured,'verified':verified})
             if not verified: break
         result['status']='completed' if len(result['measurements'])==2 and all(m['verified'] for m in result['measurements']) else 'incomplete'
@@ -178,7 +183,7 @@ def backend_residency(ep,model,settings,prompt,cancel=lambda:False):
                 if router_status(current)!='loaded': raise ValueError('Router residency not verified')
                 props=core.fetch(root(ep),'/props?model='+quote(model,safe=''))
                 context=props.get('default_generation_settings',{}).get('n_ctx',props.get('n_ctx'))
-                if context!=settings['context'] or not props.get('model_path'): raise ValueError('Router context/path not verified')
+                if not valid_context(context) or context!=settings['context'] or not isinstance(props.get('model_path'),str) or not props['model_path']: raise ValueError('Router context/path not verified')
                 return {'context':context,'model_path':props['model_path'],'build_info':props.get('build_info')}
             exact=model
         baseline=readback()

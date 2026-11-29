@@ -123,14 +123,14 @@ def test_managed_stale_generation_rejected(monkeypatch):
 
 def test_experiment_separate_measurements_and_cleanup():
     from lab import experiments
-    launch={'exact_model_id':'fixture','startup_s':2}
+    launch={'exact_model_id':'fixture','startup_s':2,'generation':'fixture-generation'}
     result={'reported_model':'fixture','completion_tokens':1,'response':'4','ttft_s':0.1,'finish_reason':'stop'}
-    with patch('lab.managed.status',return_value={'running':False}),patch('lab.managed.start',return_value=launch),patch('lab.managed.require_owned'),patch('lab.managed.stop') as stop,patch('lab.core.get',return_value={}),patch('lab.core.put') as put,patch('lab.experiments.prepare',return_value={'verified':True}),patch('lab.experiments.after',return_value={'verified':True}),patch('lab.experiments.infer',return_value=result) as infer:
+    with patch('lab.managed.status',return_value={'running':False}),patch('lab.managed.start',return_value=launch),patch('lab.managed.require_owned'),patch('lab.managed.stop') as stop,patch('lab.core.get',return_value={'generation':'fixture-generation'}),patch('lab.core.put') as put,patch('lab.experiments.prepare',return_value={'verified':True}),patch('lab.experiments.after',return_value={'verified':True}),patch('lab.experiments.infer',return_value=result) as infer:
         r=experiments.cold_warm({}, {'context':8192,'max_tokens':16},0,18081,'Return 4.')
         assert r['status']=='completed'
         assert [m['phase'] for m in r['measurements']]==['fresh-process-first-request','resident-process-repeat']
         assert infer.call_count==2
-        stop.assert_called_once()
+        stop.assert_called_once_with(expected_generation='fixture-generation')
         assert put.call_args.args[0]=='experiment'
 
 from lab.quantization import filename_quantization
@@ -160,10 +160,11 @@ def test_stale_managed_scan_never_contacts_backend(tmp_path,monkeypatch):
 
 def test_experiment_cancellation_preserves_record():
     from lab import experiments
-    with patch('lab.managed.status',return_value={'running':False}),patch('lab.managed.start') as start,patch('lab.managed.stop'),patch('lab.core.put') as put:
+    with patch('lab.managed.status',return_value={'running':False}),patch('lab.managed.start') as start,patch('lab.managed.stop') as stop,patch('lab.core.put') as put:
         result=experiments.cold_warm({}, {'context':8192},0,18081,'test',cancel=lambda:True)
         assert result['status']=='cancelled' and not result['measurements']
         start.assert_not_called()
+        stop.assert_not_called()
         assert put.call_args.args[2]['status']=='cancelled'
 
 def test_experiment_blocks_queue_and_can_cancel(tmp_path,monkeypatch):
