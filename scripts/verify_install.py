@@ -48,14 +48,18 @@ def verify_distribution_files():
     return checked
 
 def manifest():
-    from install_locked import lock_path
+    from install_locked import lock_path, locked_inventory
     lock=lock_path()
     inputs=['constraints.txt','requirements.txt']
-    if lock is not None: inputs.append(lock.relative_to(ROOT).as_posix())
+    packages=package_inventory()
+    if lock is not None:
+        inputs.append(lock.relative_to(ROOT).as_posix())
+        if packages!=locked_inventory(lock):
+            raise ValueError('Installed package inventory differs from committed wheel lock')
     return {'python':list(sys.version_info[:3]),
             'inputs':{name:hashlib.sha256((ROOT/name).read_bytes()).hexdigest()
                       for name in inputs},
-            'packages':package_inventory()}
+            'packages':packages}
 
 def check_dependencies():
     subprocess.run([sys.executable,'-m','pip','check'],check=True)

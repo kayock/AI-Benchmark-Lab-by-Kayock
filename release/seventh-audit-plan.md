@@ -167,4 +167,7 @@ CI 46236174497 passed batch 48. Add synthetic streaming and cancellation microbe
 ## Batch 50
 CI 46236681450 passed all twelve jobs and exact synthetic stream parity. Retain complete streaming trial JSON from job 141264154814 in source and release archive; document measured parser and cancellation probe overhead with explicit scope limitations. No inference settings changed. CI pending.
 
+## Batch 51
+CI 46236960507 passed evidence packaging. Final installer review found that pip may accept an already-satisfied bootstrap distribution without verifying its wheel hash. Force reinstall from the committed hash lock on a fresh qualified environment, validate the narrow lock syntax before invoking pip, and compare the entire installed inventory against the lock before publishing or verifying a marker. Add three regressions for exact inventory, duplicate lock entries and the hash-enforced reinstall command. Existing marked environments are still verified without mutation; unsupported platform fallback remains explicitly unqualified. CI pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.
