@@ -49,9 +49,7 @@ def finite_number(value, positive=False):
 
 def mapping(value): return value if isinstance(value,dict) else {}
 
-def strong_digest(value):
-    import re
-    return isinstance(value,str) and bool(re.fullmatch(r'(?:sha256:)?[a-fA-F0-9]{64}',value))
+from .validation import valid_sha256_digest as strong_digest
 
 def identity_complete(run):
     # A path, display name, or mutable variant is not content identity.

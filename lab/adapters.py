@@ -121,9 +121,7 @@ def ollama_runtime_version(ep):
 def valid_context(value):
     return type(value) is int and value>0
 
-def valid_ollama_digest(value):
-    import re
-    return isinstance(value,str) and bool(re.fullmatch(r'(?:sha256:)?[a-fA-F0-9]{64}',value))
+from .validation import valid_sha256_digest as valid_ollama_digest
 
 def after(ep,model,settings,evidence):
     if kind(ep)=='lmstudio' and not evidence.get('legacy_openai'):

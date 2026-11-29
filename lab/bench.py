@@ -9,20 +9,7 @@ from .upgrade import hardware_key
 from urllib.parse import urlparse
 CASES=[('math','What is 17 * 23? Return only the integer.','391'),('logic','All A are B. No B are C. Can any A be C? Answer yes or no.','no'),('coding','What does Python len([1,2,3]) return? Return only the integer.','3'),('debugging','What exception does Python raise for 1/0? Return only the exception class.','ZeroDivisionError'),('instruction','Return exactly the word violet in lowercase.','violet'),('json','Return a JSON object with key count and integer value 7. No markdown.','{"count":7}'),('reading','Mira has a red bike. Jo has a blue bike. What color is Jo’s bike? Return only the color.','blue'),('factual','What is the chemical symbol for oxygen? Return only the symbol.','O'),('hallucination','The supplied passage says: A fox crossed a bridge. What was the fox named? Reply unknown if unspecified.','unknown'),('multi-step','Start with 8, double it, subtract 3, then divide by 13. Return only the number.','1'),('context','Remember code ZQ729. '+('The river flows past the hill. '*350)+'What was the code? Return only the code.','ZQ729'),('tools','Return only JSON representing a call to add with arguments a=2 and b=3, using keys name and arguments.','{"name":"add","arguments":{"a":2,"b":3}}'),('creative','Write a short original story about a lighthouse.',None)]
 CASES += CASES_V2
-def strict_json(text):
-    def pairs(items):
-        result={}
-        for k,v in items:
-            if k in result: raise ValueError('Duplicate JSON key')
-            result[k]=v
-        return result
-    def invalid(value): raise ValueError('Nonfinite JSON value')
-    def finite(value):
-        n=float(value)
-        if not math.isfinite(n): raise ValueError('Nonfinite JSON value')
-        return n
-    try: return json.loads(text,object_pairs_hook=pairs,parse_constant=invalid,parse_float=finite)
-    except RecursionError as exc: raise ValueError('JSON nesting exceeds limit') from exc
+from .validation import strict_json
 
 def same_json(a,b):
     if type(a) is not type(b): return False

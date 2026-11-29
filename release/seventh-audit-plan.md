@@ -86,4 +86,7 @@ CI 46223960227 passed every job except Windows Python 3.12 (517 passed, two loca
 ## Batch 23
 CI 46224198857 passed the local scan correction; Windows 3.12 confirmed 520 passing tests. Share download/reset filename preflight, reject case-folded and Unicode-normalized destination collisions, unsafe path components and reserved Windows device names before any filesystem mutation. Preserve valid nested catalog paths flattened to basename and existing checksum/no-clobber behavior. Add 14 regression cases. Portable filename policy is deliberately conservative and may reject names accepted on a case-sensitive Linux filesystem. CI pending.
 
+## Batch 24
+CI 46224413939 passed the portable download filename repair. Consolidate identical strict JSON and SHA-256 digest validators into a dependency-free shared module, retaining all four existing import names and exact acceptance/rejection semantics. Add 17 regression cases covering strict JSON, valid inputs, digest forms and compatibility aliases. No measurement or scoring revision change because behavior is unchanged. CI and archive inclusion pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.

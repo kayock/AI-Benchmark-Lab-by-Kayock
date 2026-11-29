@@ -82,23 +82,7 @@ def bounded_json(response,limit=MAX_JSON_BYTES,deadline=None):
     checkpoint()
     return strict_metadata_json(data)
 
-def strict_metadata_json(data):
-    import json,math
-    def pairs(items):
-        result={}
-        for key,value in items:
-            if key in result: raise ValueError('Duplicate JSON key')
-            result[key]=value
-        return result
-    def constant(value): raise ValueError('Nonfinite JSON value')
-    def number(value):
-        result=float(value)
-        if not math.isfinite(result): raise ValueError('Nonfinite JSON value')
-        return result
-    try:
-        return json.loads(data,object_pairs_hook=pairs,parse_constant=constant,parse_float=number)
-    except RecursionError as exc:
-        raise ValueError('JSON nesting exceeds limit') from exc
+from .validation import strict_json as strict_metadata_json
 
 def hf_json(url,params=None,timeout=25):
     from .downloads import open_download
