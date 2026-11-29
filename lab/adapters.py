@@ -159,17 +159,22 @@ def inventory_v2(ep):
             key=m['key']; tags=['tool-calling'] if m.get('capabilities',{}).get('trained_for_tool_use') else []
             item=dict(id=ep['id']+':'+key,name=key,source='lmstudio',endpoint=ep['id'],size=m.get('size_bytes'),parameters=m.get('params_string'),architecture=m.get('architecture'),quantization=(m.get('quantization') or {}).get('name'),license=None,tags=tags,verified=now(),installed=True,max_context=m.get('max_context_length'),backend_metadata=m); put('model',item['id'],item); result.append(item)
         return result
-    result=installed(ep)
+    raw=fetch(ep,'/api/tags' if ep['type']=='ollama' else '/models')
+    result=installed(ep,raw=raw,persist=False)
     if backend=='llamacpp':
-        raw=fetch(ep,'/models'); data={m.get('id'):m for m in raw.get('data',[])}
+        data={m['id']:m for m in inventory_entries(raw,'data')}
         for m in result:
-            item=data.get(m['name'],{}); meta=item.get('meta') or {}; m.update(size=meta.get('size'),parameters=meta.get('n_params'),max_context=meta.get('n_ctx_train'),backend_metadata=item); put('model',m['id'],m)
+            item=data[m['name']]; meta=item.get('meta') or {}
+            if not isinstance(meta,dict): raise ValueError('Malformed llama.cpp model metadata')
+            m.update(size=meta.get('size'),parameters=meta.get('n_params'),max_context=meta.get('n_ctx_train'),backend_metadata=item)
     if backend=='ollama':
         for m in result:
             try:
-                raw=post(ep,'/api/show',{'model':m['name']}); info=raw.get('model_info',{})
+                raw=post(ep,'/api/show',{'model':m['name']})
+                if not isinstance(raw,dict): continue
+                info=raw.get('model_info',{})
                 if not isinstance(info,dict): continue
-                conf=architecture(info); arch=conf.get('model_type') or m['architecture']; p=arch+'.' if isinstance(arch,str) else ''; m.update(architecture=arch,architecture_config=conf,parameters=info.get('general.parameter_count',m['parameters']),license=raw.get('license'),tags=['tool-calling'] if 'tools' in raw.get('capabilities',[]) else [],max_context=info.get(p+'context_length'),backend_metadata=info); put('model',m['id'],m)
+                conf=architecture(info); arch=conf.get('model_type') or m['architecture']; p=arch+'.' if isinstance(arch,str) else ''; m.update(architecture=arch,architecture_config=conf,parameters=info.get('general.parameter_count',m['parameters']),license=raw.get('license'),tags=['tool-calling'] if isinstance(raw.get('capabilities'),list) and 'tools' in raw['capabilities'] else [],max_context=info.get(p+'context_length'),backend_metadata=info)
             except (requests.RequestException,ValueError): pass
     return result
 

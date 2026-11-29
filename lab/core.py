@@ -180,23 +180,44 @@ def headers(ep):
     key=os.environ.get(name,'') if name!='LAB_UNUSED_KEY' else ''
     return {'Authorization':'Bearer '+key} if key else {}
 def reconcile_inventory(ep,result):
-    ids={m['id'] for m in result}
-    for m in rows('model'):
-        if m.get('endpoint')==ep['id'] and m.get('installed') and m['id'] not in ids:
-            put('model',m['id'],{**m,'installed':False,'inventory_missing':now()})
+    """Commit one validated inventory snapshot and absence evidence together."""
+    ids=set()
+    for m in result:
+        if not isinstance(m,dict) or not isinstance(m.get('id'),str) or not m['id'] or m.get('endpoint')!=ep['id'] or m['id'] in ids:
+            raise ValueError('Invalid or duplicate model inventory identity')
+        ids.add(m['id'])
+    with transaction() as c:
+        c.execute('BEGIN IMMEDIATE')
+        for m in result:
+            c.execute('INSERT OR REPLACE INTO records VALUES(?,?,?)',('model',m['id'],encode_record(m)))
+        for row in c.execute("SELECT id,body FROM records WHERE kind='model'").fetchall():
+            old=json.loads(row['body'])
+            if old.get('endpoint')==ep['id'] and old.get('installed') and row['id'] not in ids:
+                old.update(installed=False,inventory_missing=now())
+                c.execute("UPDATE records SET body=? WHERE kind='model' AND id=?",(encode_record(old),row['id']))
     return result
+
+def inventory_entries(raw,key):
+    if not isinstance(raw,dict) or not isinstance(raw.get(key),list) or any(not isinstance(m,dict) for m in raw[key]):
+        raise ValueError('Malformed backend inventory')
+    return raw[key]
+
 def fetch(ep,path):
     from .network import backend_request,bounded_json
     deadline=time.monotonic()+20
     with backend_request(ep,'GET',endpoint_url(ep['url'],path),headers=headers(ep),timeout=20,stream=True) as r: return bounded_json(r,deadline=deadline)
-def installed(ep):
-    oll=ep['type']=='ollama'; raw=fetch(ep,'/api/tags' if oll else '/models'); result=[]
-    for m in raw.get('models' if oll else 'data',[]):
-        name=m.get('name') if oll else m.get('id'); d=m.get('details',{})
-        if not name: continue
+def installed(ep,raw=None,persist=True):
+    oll=ep['type']=='ollama'
+    if raw is None: raw=fetch(ep,'/api/tags' if oll else '/models')
+    result=[]; names=set()
+    for m in inventory_entries(raw,'models' if oll else 'data'):
+        name=m.get('name') if oll else m.get('id'); d=m.get('details') or {}
+        if not isinstance(name,str) or not name or name in names or not isinstance(d,dict):
+            raise ValueError('Malformed or duplicate backend model')
+        names.add(name)
         item=dict(id=ep['id']+':'+name,name=name,digest=m.get('digest'),source=ep['type'],endpoint=ep['id'],size=m.get('size'),parameters=d.get('parameter_size'),architecture=d.get('family'),quantization=d.get('quantization_level'),license=None,verified=now(),installed=True)
-        put('model',item['id'],item); result.append(item)
-    return result
+        result.append(item)
+    return reconcile_inventory(ep,result) if persist else result
 def discover(q):
     """Compatibility entry point using the revision-pinned catalog transport."""
     from .upgrade import discover_v2

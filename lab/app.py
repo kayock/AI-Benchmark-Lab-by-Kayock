@@ -104,15 +104,23 @@ def preflight(id:str):
     return inspect(ep)
 @app.post('/api/installed/{id}')
 def scan(id:str):
-    ep=get('endpoint',id)
-    if not ep: raise HTTPException(404,'Endpoint not found')
-    if ep.get('managed'):
-        from .managed import LOCK as MANAGED_LOCK, require_owned
-        with MANAGED_LOCK:
-            try: require_owned(ep)
-            except ValueError as exc: raise HTTPException(409,str(exc))
-            return reconcile_inventory(ep,inventory_v2(ep))
-    return reconcile_inventory(ep,inventory_v2(ep))
+    with LOCK:
+        ep=get('endpoint',id)
+        if not ep: raise HTTPException(404,'Endpoint not found')
+        require_idle_backend()
+        BACKEND_OPERATION.set()
+    try:
+        if ep.get('managed'):
+            from .managed import LOCK as MANAGED_LOCK, require_owned
+            with MANAGED_LOCK:
+                try: require_owned(ep)
+                except ValueError as exc: raise HTTPException(409,str(exc))
+                return reconcile_inventory(ep,inventory_v2(ep))
+        return reconcile_inventory(ep,inventory_v2(ep))
+    except ValueError as exc:
+        raise HTTPException(502,str(exc))
+    finally:
+        BACKEND_OPERATION.clear()
 @app.get('/api/discover')
 def search(q:str): return discover_v2(q)
 @app.get('/api/discover/ollama')
