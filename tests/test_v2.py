@@ -183,6 +183,7 @@ def fake_http(monkeypatch):
     """Real HTTP transport, fixture inference only. No data leaves localhost."""
     # Queue timing must not depend on runner-specific PowerShell/driver discovery.
     monkeypatch.setattr(bench, "hardware", lambda: {**H, "cpu_percent": 0, "gpus": []})
+    monkeypatch.setattr(bench, "hardware_sample", lambda: {**H, "cpu_percent": 0, "gpus": []})
     state={'active':0,'max_active':0,'requests':0,'lock':threading.Lock(),'hold':threading.Event(),'entered':threading.Event()}; state['hold'].set()
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*a): pass

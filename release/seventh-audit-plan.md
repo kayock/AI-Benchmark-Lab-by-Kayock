@@ -47,4 +47,7 @@ Operator screenshot confirms batch 8 CI 46214754420 succeeded, preserving existi
 ## Batch 10
 Batch 9 CI 46214975797 completed successfully. Split dynamic sampling from static inventory, skipping disk, executable, CPU identification and Windows CIM discovery inside inference sampling while retaining NVIDIA and Linux dynamic GPU evidence. Advance measurement revision for changed instrumentation. Add operation-count and summary regressions. CI pending; real hardware timing and GPU subprocess consolidation remain open.
 
+## Batch 10 correction
+CI 46216090909 cancelled after all four pytest jobs stalled; both Windows logs showed 214 passed and KeyboardInterrupt. Source inspection identified test_sampler_discards_probe_completed_after_stop mocking hardware instead of hardware_sample, so its stop event was never signalled. Correct the mock, bound the test's thread join, preserve its discard assertion, and mock dynamic sampling in the real HTTP queue fixture. CI now prints test names, full interrupt traces and thread stacks after 30 seconds, with a ten-minute CI-step ceiling (not a runtime inference timeout change). Corrective CI pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.

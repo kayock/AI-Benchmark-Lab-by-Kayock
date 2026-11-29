@@ -25,6 +25,16 @@ def test_sampler_discards_probe_completed_after_stop():
     def probe():
         stop.set()
         return {'gpus':[]}
-    with patch('lab.bench.hardware',side_effect=probe):
-        bench.sample(stop,samples)
+    # Exercise the actual dynamic probe and fail on an unexpected repeat
+    # instead of letting a stale mock create an endless sampling loop.
+    with patch('lab.bench.hardware_sample',side_effect=probe) as sampled:
+        worker=threading.Thread(target=bench.sample,args=(stop,samples),daemon=True)
+        worker.start()
+        try:
+            worker.join(3)
+            assert not worker.is_alive(), 'Sampler failed to stop after probe'
+        finally:
+            stop.set()
+            worker.join(3)
+        sampled.assert_called_once_with()
     assert samples==[]
