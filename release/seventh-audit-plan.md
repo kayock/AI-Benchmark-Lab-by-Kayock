@@ -143,4 +143,7 @@ CI 46233682193 passed all eleven jobs. Retrieve all four candidate wheel locks d
 ## Batch 42
 CI 46233903519 passed committed hash-lock installs. Change stored leaderboard and recommendation evidence retrieval to process one completed job and its exact expected run IDs at a time in a consistent SQLite read snapshot, using 500-ID query batches. Preserve the existing in-memory ranking API and global cohort ordering; exclude unrelated and incomplete jobs from loading. Add three regressions covering exact retrieval, reference parity and snapshot isolation. The result list and each individual job remain materialized; long read snapshots may delay WAL checkpointing. CI pending.
 
+## Batch 43
+CI 46234146809: four backend jobs failed compilation of the new ranking snapshot regression due to a missing closing quote in the run ID on line 34. Browser, four installer jobs and package passed. Correct the test literal without changing production behavior or weakening assertions. Backend qualification pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.

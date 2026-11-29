@@ -31,7 +31,7 @@ def test_ranking_snapshot_is_consistent(tmp_path,monkeypatch):
     core.init()
     for jid in ('old','new'):
         core.put('job',jid,{'id':jid,'status':'completed','tasks':[{}]})
-        core.put('run',jid+':0',{'id':jid+':0,'score':1})
+        core.put('run',jid+':0',{'id':jid+':0','score':1})
     stream=core.ranking_inputs()
     try:
         assert next(stream)[0]['id']=='new'
