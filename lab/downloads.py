@@ -5,6 +5,7 @@ import stat
 import re
 import shutil
 import threading
+import unicodedata
 from pathlib import Path
 from urllib.parse import urlparse, urljoin
 from . import core
@@ -92,18 +93,39 @@ def recover_publication(final,partial,item,cancel):
     if after is None or after[:4]!=before[:4]:
         raise ValueError('Interrupted publication changed after unlink')
 
+def destination_names(files):
+    """Validate the entire flat destination namespace before touching disk."""
+    if not isinstance(files,list) or not files: raise ValueError('Invalid model file manifest')
+    seen=set()
+    names=[]
+    for item in files:
+        raw=item.get('name') if isinstance(item,dict) else None
+        if not isinstance(raw,str) or not raw or '\\' in raw:
+            raise ValueError('Invalid model filename')
+        parts=raw.split('/')
+        if any(not p or p in ('.','..') for p in parts): raise ValueError('Invalid model filename')
+        name=parts[-1]
+        if (not name.lower().endswith('.gguf') or len(name.encode('utf-8'))>245
+                or any(ord(c)<32 or c in '<>:"|?*' for c in name)
+                or name.split('.')[0].rstrip(' ').upper() in
+                {'CON','PRN','AUX','NUL','CONIN$','CONOUT$',*('COM'+n for n in '123456789¹²³'),*('LPT'+n for n in '123456789¹²³')}):
+            raise ValueError('Invalid model filename')
+        partial=Path(name).with_suffix('.gguf.part').name
+        for candidate in (name,partial):
+            key=unicodedata.normalize('NFC',candidate).casefold()
+            if key in seen: raise ValueError('Invalid or duplicate model filename')
+            seen.add(key)
+        names.append(name)
+    return names
+
 def download_model(model, progress=lambda event: None, cancel=lambda: False):
     if model.get('source')!='huggingface' or model.get('incomplete_shards') or not model.get('files'):
         raise ValueError('Complete discovered Hugging Face model required')
     revision=model.get('revision') or ''
     if not re.fullmatch(r'[0-9a-fA-F]{40}',revision): raise ValueError('Immutable commit revision required')
-    files=model['files']; names=set()
+    files=model['files']; names=destination_names(files)
     for item in files:
-        name=Path(item['name']).name
         u=urlparse(item.get('download_url') or '')
-        if not name.lower().endswith('.gguf') or name in names or '\\' in name or ':' in name:
-            raise ValueError('Invalid or duplicate model filename')
-        names.add(name)
         if u.scheme!='https' or u.netloc!='huggingface.co' or '/resolve/'+revision+'/' not in u.path or u.query or u.fragment:
             raise ValueError('Invalid pinned download URL')
         if not re.fullmatch(r'[a-fA-F0-9]{64}',item.get('sha256') or '') or type(item.get('size')) is not int or item['size']<=0:
@@ -116,8 +138,8 @@ def download_model(model, progress=lambda event: None, cancel=lambda: False):
         if root.resolve().parent!=(core.ROOT/'downloads').resolve(): raise ValueError('Unsafe download directory')
         pending=[]
         verified_files={}
-        for item in files:
-            final=root/Path(item['name']).name
+        for item,name in zip(files,names):
+            final=root/name
             partial=final.with_suffix('.gguf.part')
             if final.is_symlink() or partial.is_symlink(): raise ValueError('Symbolic link in download destination')
             if final.is_file() and partial.is_file() and final.samefile(partial) and final.stat().st_nlink==2:
@@ -179,7 +201,7 @@ def download_model(model, progress=lambda event: None, cancel=lambda: False):
         for final,stamp in verified_files.items():
             if partial_stamp(final)!=stamp: raise ValueError('Verified shard changed before catalog publication')
         if len(verified_files)!=len(files): raise ValueError('Incomplete verified shard evidence')
-        result={'directory':str(root),'revision':revision,'verified':True,'files':[str(root/Path(i['name']).name) for i in files]}
+        result={'directory':str(root),'revision':revision,'verified':True,'files':[str(root/name) for name in names]}
         def merge(current):
             from .upgrade import same_catalog_revision
             if current is not None and not same_catalog_revision(current,model):
@@ -193,6 +215,7 @@ def reset_partials(model):
     revision=model.get('revision') or ''
     if model.get('source')!='huggingface' or not re.fullmatch(r'[0-9a-fA-F]{40}',revision) or not model.get('files'):
         raise ValueError('Pinned Hugging Face catalog entry required')
+    names=destination_names(model['files'])
     with LOCK:
         parent=core.ROOT/'downloads'
         root=parent/core.fingerprint([model['id'],revision])
@@ -200,10 +223,7 @@ def reset_partials(model):
         if not root.exists(): return {'removed':[]}
         if root.resolve().parent!=parent.resolve(): raise ValueError('Unsafe download directory')
         candidates=[]
-        for item in model['files']:
-            name=Path(item['name']).name
-            if not name.lower().endswith('.gguf') or '\\' in name or ':' in name:
-                raise ValueError('Invalid model filename')
+        for name in names:
             partial=(root/name).with_suffix('.gguf.part')
             if partial.is_symlink() or (partial.exists() and not partial.is_file()):
                 raise ValueError('Unsafe partial file')

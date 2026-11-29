@@ -83,4 +83,7 @@ CI 46223777020 still failed Windows: 3 failures on 3.12 and 1 on 3.10, all Linux
 ## Batch 19 third correction
 CI 46223960227 passed every job except Windows Python 3.12 (517 passed, two local discovery failures). Avoid cross-interface exact timestamp comparisons on Windows, where precision and creation/change-time representation can differ. Retain regular-file, size and available inode checks across interfaces; compare full handle identity against itself before/after reading, and full path identity against itself before/during/after reading. Add deterministic cross-interface precision regression. This is a targeted compatibility correction, not proof of the intermittent root cause until CI confirms. No inference settings changed.
 
+## Batch 23
+CI 46224198857 passed the local scan correction; Windows 3.12 confirmed 520 passing tests. Share download/reset filename preflight, reject case-folded and Unicode-normalized destination collisions, unsafe path components and reserved Windows device names before any filesystem mutation. Preserve valid nested catalog paths flattened to basename and existing checksum/no-clobber behavior. Add 14 regression cases. Portable filename policy is deliberately conservative and may reject names accepted on a case-sensitive Linux filesystem. CI pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.
