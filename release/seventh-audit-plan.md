@@ -164,4 +164,7 @@ CI 46235621129 passed all twelve jobs and exact reporting parity. Preserve compl
 ## Batch 49
 CI 46236174497 passed batch 48. Add synthetic streaming and cancellation microbenchmarks to the required performance job. Compare the current byte-read fallback with chunked parsing on 2,000 identical events; require exact event parity. Compare 5,000 isolated SQLite job-status probes with in-memory event checks. Record three alternating trials and payload identity. This is not a historical executable comparison, transport throughput test, or live inference measurement. CI pending.
 
+## Batch 50
+CI 46236681450 passed all twelve jobs and exact synthetic stream parity. Retain complete streaming trial JSON from job 141264154814 in source and release archive; document measured parser and cancellation probe overhead with explicit scope limitations. No inference settings changed. CI pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.

@@ -1,0 +1,48 @@
+{
+  "source_commit": "54d144d91407384d65dd3ea2ed7c12ca50afdfe6",
+  "workflow_run": 46236681450,
+  "job_id": 141264154814,
+  "cancellation_probe": {
+    "optimized": {
+      "median_seconds": 0.0003409779999969942,
+      "trials_seconds": [
+        0.0003566870000071276,
+        0.0003377649999976029,
+        0.0003409779999969942
+      ]
+    },
+    "reference": {
+      "median_seconds": 0.7822653460000026,
+      "trials_seconds": [
+        0.7789739930000081,
+        0.7822653460000026,
+        0.7835764940000018
+      ]
+    }
+  },
+  "chunked_parser": {
+    "optimized": {
+      "median_seconds": 0.0016289739999990616,
+      "trials_seconds": [
+        0.0016289739999990616,
+        0.0016378440000011096,
+        0.001563731000004509
+      ]
+    },
+    "reference": {
+      "median_seconds": 0.13049868199999537,
+      "trials_seconds": [
+        0.13049868199999537,
+        0.13408806099999993,
+        0.12268774700000051
+      ]
+    }
+  },
+  "events": 2000,
+  "method": "Three alternating trials; synthetic iter_content chunks and isolated cancellation probes. No sockets, live inference or historical executable comparison.",
+  "payload_bytes": 248890,
+  "payload_sha256": "07fa8517ce04fdf6d12e98c05901d6171d60417a0287593f357f0dbbd35ade55",
+  "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+  "probe_count": 5000,
+  "python": "3.12.16"
+}
