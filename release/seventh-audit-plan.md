@@ -77,4 +77,7 @@ Batch 18 CI 46223293211 passed. Replace eager os.walk enumeration with budgeted 
 ## Batch 19 correction
 CI 46223535022 passed Linux, installers, browser and package but both Windows pytest jobs failed six local-scan tests (511 passed in Windows 3.12). The likely cause is Windows DirEntry.stat returning incomplete device/inode identity compared with lstat/fstat. Use directory-entry methods only for classification and obtain candidate identity from fresh path lstat on every platform. Keep all before/during/after identity checks and add a regression that refuses reliance on directory-entry stat. Windows confirmation pending.
 
+## Batch 19 second correction
+CI 46223777020 still failed Windows: 3 failures on 3.12 and 1 on 3.10, all Linux and ancillary jobs passed. Directory membership changes were missed, consistent with deferred/cached Windows directory timestamps; intermittent file identity rejection also remains. Recheck bounded directory membership on complete scans and compare Windows handle evidence without requiring CRT volume or permission representation to match path stat. Preserve full path identity checks before and after reads. Add membership regression independent of directory timestamp detection. Corrective CI pending; exact cause of intermittent rejection is not yet proven.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.

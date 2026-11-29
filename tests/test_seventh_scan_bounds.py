@@ -46,6 +46,9 @@ def test_directory_change_preserves_absence_evidence(tmp_path,monkeypatch):
         (tmp_path/'unobserved.gguf').write_bytes(b'other')
         return {},False
     monkeypatch.setattr(local_models,'parse_prefix',changed)
+    # Membership must detect changes even with unchanged directory timestamps.
+    original=local_models.unchanged
+    monkeypatch.setattr(local_models,'unchanged',lambda p,st: True if p.is_dir() else original(p,st))
     result=local_models.scan_local(str(tmp_path))
     assert result['incomplete']
     assert core.get('model',old['id'])['local_present']
@@ -78,3 +81,10 @@ def test_scan_does_not_use_directory_entry_stat_as_file_identity(tmp_path,monkey
     assert len(result['models'])==1
     assert not result['incomplete']
     assert result['models'][0]['local_present']
+
+def test_directory_membership_recheck_is_bounded(tmp_path):
+    (tmp_path/'a').touch()
+    assert local_models.same_directory_entries(tmp_path,{'a'})
+    assert not local_models.same_directory_entries(tmp_path,{'b'})
+    assert not local_models.same_directory_entries(tmp_path,set())
+    assert not local_models.same_directory_entries(tmp_path,{'a','b'})
