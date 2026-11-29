@@ -146,4 +146,7 @@ CI 46233903519 passed committed hash-lock installs. Change stored leaderboard an
 ## Batch 43
 CI 46234146809: four backend jobs failed compilation of the new ranking snapshot regression due to a missing closing quote in the run ID on line 34. Browser, four installer jobs and package passed. Correct the test literal without changing production behavior or weakening assertions. Backend qualification pending.
 
+## Batch 44
+CI 46234649610 passed the ranking fixture correction. Generate JSON and CSV history exports incrementally from a single read snapshot in legacy run/attempt ordering, using a temporary disk file and FileResponse with normal-completion cleanup. Close the snapshot before delivering headers, preserving complete-or-error serialization and preventing slow clients from holding the snapshot. Preserve CSV escaping and existing csv_runs API. Add three regressions for content parity, failure cleanup and snapshot isolation. Disk space now scales with export size; abrupt termination or interrupted response can leave temporary files, and a single large record remains materialized. CI pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.

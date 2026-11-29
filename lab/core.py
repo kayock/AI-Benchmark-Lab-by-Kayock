@@ -64,6 +64,14 @@ def get(kind,id):
     return json.loads(r[0]) if r else None
 def rows(kind):
     with transaction() as c: return [json.loads(r[0]) for r in c.execute('SELECT body FROM records WHERE kind=? ORDER BY rowid DESC',(kind,))]
+def history_records():
+    """Read current runs then archived attempts, in legacy order, from one snapshot."""
+    with transaction() as c:
+        c.execute('BEGIN')
+        for kind in ('run','attempt'):
+            for row in c.execute('SELECT body FROM records WHERE kind=? ORDER BY rowid DESC',(kind,)):
+                yield json.loads(row[0])
+
 def ranking_inputs():
     """Yield completed jobs and their exact run records from one read snapshot.
 

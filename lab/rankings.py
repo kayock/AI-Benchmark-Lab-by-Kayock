@@ -172,12 +172,27 @@ def stored_leaderboard():
         output.extend(leaderboard_data([job],runs))
     return sorted(output,key=lambda r:(r['cohort'],-(r['accuracy'] if r['accuracy'] is not None else -1)))
 
-def csv_runs(runs):
+def csv_chunks(runs):
     fields=['id','job','model','endpoint','category','difficulty','verification','status','score','ttft_s','generation_tps','prompt_tps','completion_tokens','prompt_tokens','total_s','load_s','prompt','response','expected','scoring','error','settings','runtime','telemetry','case_id','trial','fingerprint','queue_index','order_seed','order_policy','model_identity','model_revision_evidence','runtime_build_identity','backend_stats','usage','turn_metrics','interaction_turns','observed_visible_chars_per_wall_s','hardware','protocol','version','measurement_revision','scoring_revision','endpoint_url']; buf=io.StringIO(); w=csv.DictWriter(buf,fieldnames=fields,extrasaction='ignore'); w.writeheader()
+    yield buf.getvalue()
+    buf.seek(0); buf.truncate(0)
     for r in runs:
         row={k:json.dumps(v,ensure_ascii=False) if isinstance(v,(list,dict)) else v for k,v in r.items() if k in fields}
         # Guard spreadsheet formula interpretation in untrusted text.
         for k,v in row.items():
             if isinstance(v,str) and v.lstrip().startswith(('=','+','-','@','\t','\r')): row[k]="'"+v
         w.writerow(row)
-    return buf.getvalue()
+        yield buf.getvalue()
+        buf.seek(0); buf.truncate(0)
+
+def csv_runs(runs):
+    return ''.join(csv_chunks(runs))
+
+def json_chunks(runs):
+    yield '['
+    first=True
+    for run in runs:
+        if not first: yield ', '
+        yield json.dumps(run,ensure_ascii=False)
+        first=False
+    yield ']'

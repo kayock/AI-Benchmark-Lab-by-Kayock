@@ -5,7 +5,9 @@ from fastapi.responses import FileResponse, JSONResponse
 from .core import *
 from .bench import *
 from .upgrade import ranked_recommendations, discover_v2, TASK_CATEGORIES, PRECISION, enrich_model
-from .rankings import leaderboard_data, csv_runs, stored_leaderboard
+from .rankings import leaderboard_data, csv_runs, stored_leaderboard, csv_chunks, json_chunks
+from starlette.background import BackgroundTask
+import tempfile
 from .adapters import inventory_v2, kind
 from itertools import product
 from fastapi.responses import Response
@@ -280,9 +282,25 @@ def run_detail(kind:str,id:str):
     if result is None: raise HTTPException(404,'Unknown result')
     return result
 
+def history_export(encoder,media_type,filename):
+    # Finish the snapshot before sending response headers. A failed encoder
+    # cannot deliver a successful but truncated export; slow clients do not
+    # hold a database read transaction. Temporary storage is bounded by disk.
+    path=None
+    try:
+        with tempfile.NamedTemporaryFile(mode='w',encoding='utf-8',newline='',prefix='lab-export-',delete=False) as f:
+            path=Path(f.name)
+            with closing(history_records()) as records:
+                for chunk in encoder(records): f.write(chunk)
+        return FileResponse(path,media_type=media_type,filename=filename,
+                            background=BackgroundTask(path.unlink,missing_ok=True))
+    except BaseException:
+        if path is not None: path.unlink(missing_ok=True)
+        raise
+
 @app.get('/api/export.json')
 def export_json():
-    return Response(json.dumps(rows('run')+rows('attempt'),ensure_ascii=False),media_type='application/json',headers={'Content-Disposition':'attachment; filename="benchmark-results.json"'})
+    return history_export(json_chunks,'application/json','benchmark-results.json')
 
 @app.get('/api/diagnostics')
 def diagnostics():
@@ -299,7 +317,7 @@ def diagnostics():
 def leaderboard():
     return stored_leaderboard()
 @app.get('/api/export.csv')
-def export_csv(): return Response(csv_runs(rows('run')+rows('attempt')),media_type='text/csv',headers={'Content-Disposition':'attachment; filename="benchmark-results.csv"'})
+def export_csv(): return history_export(csv_chunks,'text/csv','benchmark-results.csv')
 @app.get('/api/version')
 def version(): return {'version':VERSION}
 def pull_events(ep,model):
