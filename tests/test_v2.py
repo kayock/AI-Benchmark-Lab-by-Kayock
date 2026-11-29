@@ -206,7 +206,7 @@ def fake_http(monkeypatch):
                 if d.get('tools'):
                     msg={'content':'','tool_calls':[{'function':{'name':'add','arguments':{'a':13,'b':10}}}]}
                 elif d['messages'][-1]['role']=='tool': msg={'content':d['messages'][-1]['content']}
-                self.wfile.write((json.dumps({'message':msg,'done':False})+'\n').encode()); self.wfile.flush(); self.wfile.write((json.dumps({'done':True,'done_reason':'stop','eval_count':1,'eval_duration':100000000,'prompt_eval_count':5,'prompt_eval_duration':50000000})+'\n').encode()); self.wfile.flush()
+                self.wfile.write((json.dumps({'model':d['model'],'message':msg,'done':False})+'\n').encode()); self.wfile.flush(); self.wfile.write((json.dumps({'model':d['model'],'done':True,'done_reason':'stop','eval_count':1,'eval_duration':100000000,'prompt_eval_count':5,'prompt_eval_duration':50000000})+'\n').encode()); self.wfile.flush()
             except (BrokenPipeError,ConnectionResetError): pass
             finally:
                 with state['lock']: state['active']-=1

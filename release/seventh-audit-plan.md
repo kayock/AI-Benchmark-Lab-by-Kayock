@@ -24,6 +24,9 @@ Implemented generation-scoped in-memory cancellation checks for the queue worker
 Use bounded 8 KiB reads for HTTP chunked transfer framing, retaining byte reads for non-chunked framing to avoid delaying partial responses. Check cancellation between lines within a chunk. Add real HTTP first-event-before-completion tests for both framing modes, chunk-size bound and cancellation checks. CI 46212731846 passed all eleven jobs; Ubuntu 3.12 reported 390 passing tests. Throughput improvements not yet measured. Socket read timeouts remain unchanged, and blocked reads are not interruptible by checkpoints.
 
 ## Batch 3
-Correct explicit case-sensitive scoring and qualify each inference turn against its own token budget, requiring exact reported model identity on every turn. Record explicit measurement/scoring revisions, isolate comparison cohorts and exclude mixed-revision groups, preserve historical records and include revision fields in CSV. CI pending. Answer-key review and stricter tool-specific completion semantics remain open.
+Correct explicit case-sensitive scoring and qualify each inference turn against its own token budget, requiring exact reported model identity on every turn. Record explicit measurement/scoring revisions, isolate comparison cohorts and exclude mixed-revision groups, preserve historical records and include revision fields in CSV. CI 46213169927 failed one existing HTTP queue test in each backend matrix environment because its simulated responses omitted the newly mandatory model identity. Windows 3.12 reported 400 passed, one failed. Answer-key review and stricter tool-specific completion semantics remain open.
+
+## Batch 4 — fixture qualification correction
+Provide exact model identity in the real HTTP test fixture's successful response events, matching the protocol evidence the production qualifier requires. Keep the original concurrency/verification assertions and the new missing-identity rejection tests intact. CI pending.
 
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.
