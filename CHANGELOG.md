@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.6 — sixth-audit integrity
+
+- Connect production GPU discovery to PCI reconciliation and validate portable fixtures.
+- Commit validated generic backend inventories atomically; reserve backends during scans, isolate local measurement collection, and reject conflicting repeated-job evidence.
+- Validate generic runtime controls, strict context readback, streaming event shapes and single-choice identity; scope experiment cleanup to owned managed generations.
+- Validate residency metadata, GGUF scalar and array encodings, canonical booleans and finite metadata values; reject invalid explicit KV architecture dimensions.
+- Revalidate interrupted download publication before unlinking; validate application lock identity before acquisition and initialization.
+- Reject unsafe and colliding cross-platform archive paths while retaining committed-source manifests and checksums.
+- Pre-release commit 6011523 passed all eleven CI jobs (46210909330): 383 backend tests on each of four Windows/Linux Python environments, five Chromium tests, and package/installer qualification. Release commit requires its own CI.
+- Preserve existing release assets, records, context settings and configured inference timeouts. Live inference and physical hardware qualification remain outstanding.
+
 ## 0.8.5 — fifth-audit reliability
 
 - Bound discovery and metadata collection, reconcile complete local scans, and validate registry JSON.

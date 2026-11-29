@@ -1,4 +1,4 @@
-# AI Benchmark Lab 0.8.5
+# AI Benchmark Lab 0.8.6
 
 Local-first, MIT-licensed engineering preview for evaluating installed language models. The GitHub main branch is the authoritative development source; this is an in-place evolution of the original application. The SQLite storage format, default location, local web interface, original routes, six original tests and installation/startup scripts are retained. No model, benchmark result, private configuration or credential is distributed in this archive.
 
