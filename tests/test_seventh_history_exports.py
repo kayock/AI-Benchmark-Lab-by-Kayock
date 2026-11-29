@@ -22,8 +22,9 @@ def test_history_export_preserves_order_and_contents(tmp_path,monkeypatch):
             assert 'attachment' in response.headers['content-disposition']
             messages=[]
             async def send(message): messages.append(message)
-            async def receive(): return {'type':'http.disconnect'}
-            asyncio.run(response({'type':'http','method':'GET','headers':[],
+            async def receive():
+                await asyncio.Event().wait()
+            asyncio.run(response({'type':'http','asgi':{'version':'3.0','spec_version':'2.4'},'method':'GET','headers':[],
                                   'extensions':{'http.response.pathsend':{}}},receive,send))
             assert b''.join(m.get('body',b'') for m in messages)==content.encode('utf-8')
             assert response.headers['cache-control']=='no-store'
@@ -60,12 +61,19 @@ def test_export_send_failure_removes_file(tmp_path,monkeypatch,failure):
     core.put('run','r',{'id':'r'})
     response=api.history_export(rankings.json_chunks,'application/json','results.json')
     path=Path(response.path)
+    attempted=[]
     async def send(message):
-        if message['type']=='http.response.body': raise failure('interrupted send')
-    async def receive(): return {'type':'http.disconnect'}
+        if message['type']=='http.response.body':
+            attempted.append(True)
+            raise failure('interrupted send')
+    async def receive():
+        await asyncio.Event().wait()
     try:
-        with pytest.raises(failure):
-            asyncio.run(response({'type':'http','method':'GET','headers':[],
+        try:
+            asyncio.run(response({'type':'http','asgi':{'version':'3.0','spec_version':'2.4'},'method':'GET','headers':[],
                                   'extensions':{}},receive,send))
+        except (OSError,asyncio.CancelledError):
+            pass
+        assert attempted, 'Fixture must reach the interrupted body send'
         assert not path.exists()
     finally: path.unlink(missing_ok=True)

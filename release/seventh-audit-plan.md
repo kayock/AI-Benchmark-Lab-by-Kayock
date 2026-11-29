@@ -152,4 +152,7 @@ CI 46234649610 passed the ranking fixture correction. Generate JSON and CSV hist
 ## Batch 45
 CI 46234912685 passed bounded-memory history exports. Own temporary export cleanup in an ASGI response finally block, including send failure and cancellation; disable path-send extensions that could outlive the file, and mark exported benchmark history no-store. Exercise actual ASGI response delivery and add two interrupted-send regressions. Abrupt process death before cleanup or a filesystem unlink failure can still leave a temporary file; do not sweep unrelated system temporary files. CI pending.
 
+## Batch 46
+CI 46235182364: Python 3.10 passed both platforms; Python 3.12 had 590 passed and three failed export response fixtures on both platforms. Newer Starlette observes the immediate mock disconnect before body delivery. Make the mock receive wait for cancellation and explicitly declare ASGI 2.4. Verify interrupted send was actually reached and temporary file removed regardless of framework cancellation propagation. No production changes. CI pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.
