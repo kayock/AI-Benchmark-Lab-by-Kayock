@@ -101,4 +101,7 @@ CI 46225757552 passed batch 26. Add idempotent SQLite partial indexes for job st
 ## Batch 27 correction
 CI 46225935664 failed the query-plan assertion in every backend matrix (557 passed each); ancillary jobs passed. Replace the broad job-status expression index with a queued-only partial index and explicitly select the queued and active partial indexes in production queries. Drop only the superseded audit-created index; preserve data. Verify production query plans and bound SQLite VM instruction counts on a fixture with 5,000 historical jobs. This guarantees intended index selection rather than relying on planner statistics. Corrective CI pending; real timing remains open.
 
+## Batch 29
+CI 46226156854 passed the indexed queue correction, including bounded SQL instruction counts. Remove unbounded advertised trial-count range allocation from historical leaderboard coverage, group category records in one pass, compute quartiles once, reuse shared mapping helper and calculate recommendation host identity once per request. Add six regression cases for huge/sparse trial counts, valid coverage and host-key reuse. Preserve ranking/cohort semantics for valid inputs. CI pending; full history materialization and measured timing remain open.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.

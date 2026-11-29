@@ -5,8 +5,6 @@ import statistics, collections, csv, io, math
 
 def cache_class(run):
     """Treat absent or malformed optional telemetry as unknown, not zero."""
-    def mapping(value):
-        return value if isinstance(value, dict) else {}
     stats = mapping(run.get('backend_stats'))
     details = mapping(mapping(run.get('usage')).get('prompt_tokens_details'))
     value = stats.get('cache_n')
@@ -75,8 +73,9 @@ def builtin_coverage(tasks,mode,trials=None,order_seed=None):
         trial=t.get('trial',0)
         if type(trial) is not int or trial<0: return False
         by_trial[trial].append(list(t['case']))
-    if trials is not None and (type(trials) is not int or trials<1 or sorted(by_trial)!=list(range(trials*(3 if mode=='extended' else 1)))): return False
-    if sorted(by_trial)!=list(range(len(by_trial))): return False
+    expected_trials=len(by_trial)
+    if trials is not None and (type(trials) is not int or trials<1 or expected_trials!=trials*(3 if mode=='extended' else 1)): return False
+    if any(trial!=i for i,trial in enumerate(sorted(by_trial))): return False
     if order_seed is not None and (type(order_seed) is not int or not 0<=order_seed<=2**32-1): return False
     return bool(by_trial) and all(cases==[list(c) for _,c in (sorted(enumerate(expected),key=lambda pair:fingerprint(['case-order-v1',order_seed,trial,pair[0],list(pair[1])])) if order_seed is not None else enumerate(expected))] for trial,cases in by_trial.items())
 
@@ -158,8 +157,11 @@ def leaderboard_data(jobs,runs):
                 repeat_ranges=[max(v)-min(v) for v in by_case.values() if len(v)>1]
                 tool_times=[r.get('total_s') for r in items if r.get('category')=='tool_execution' and r.get('score')==1 and finite_number(r.get('interaction_turns')) and r['interaction_turns']>=2]
                 agent_times=[r.get('total_s') for r in items if r.get('category')=='agent_text' and r.get('score')==1 and finite_number(r.get('interaction_turns')) and r['interaction_turns']>=2]
-                return {**efficiency_metrics(items),'unique_scored_cases':len(case_means),'case_macro_accuracy':statistics.mean(case_means) if case_means else None,'repeated_cases':len(repeat_ranges),'mean_repeat_score_range':statistics.mean(repeat_ranges) if repeat_ranges else None,'generation_tps_iqr':statistics.quantiles(speeds,n=4,method='inclusive')[2]-statistics.quantiles(speeds,n=4,method='inclusive')[0] if len(speeds)>=4 and len(speeds)==len(eligible) else None,'agent_interaction_median_s':statistics.median(agent_times) if agent_times and all(finite_number(t) for t in agent_times) else None,'tool_interaction_median_s':statistics.median(tool_times) if tool_times and all(finite_number(t) for t in tool_times) else None,'accuracy':sum(scores)/len(scores) if scores else None,'scored':len(scores),'generation_tps':statistics.median(speeds) if eligible and len(speeds)==len(eligible) else None,'speed_samples':len(speeds),'speed_eligible':len(eligible),'ttft_s':statistics.median(latencies) if eligible and len(latencies)==len(eligible) else None,'observed_visible_chars_per_wall_s':statistics.median([r['observed_visible_chars_per_wall_s'] for r in eligible]) if eligible and all(finite_number(r.get('observed_visible_chars_per_wall_s')) for r in eligible) else None,'runs':len(items)}
-            categories={c:metrics([r for r in rs if r['category']==c]) for c in sorted({r['category'] for r in rs})}
+                quartiles=statistics.quantiles(speeds,n=4,method='inclusive') if len(speeds)>=4 and len(speeds)==len(eligible) else None
+                return {**efficiency_metrics(items),'unique_scored_cases':len(case_means),'case_macro_accuracy':statistics.mean(case_means) if case_means else None,'repeated_cases':len(repeat_ranges),'mean_repeat_score_range':statistics.mean(repeat_ranges) if repeat_ranges else None,'generation_tps_iqr':quartiles[2]-quartiles[0] if quartiles is not None else None,'agent_interaction_median_s':statistics.median(agent_times) if agent_times and all(finite_number(t) for t in agent_times) else None,'tool_interaction_median_s':statistics.median(tool_times) if tool_times and all(finite_number(t) for t in tool_times) else None,'accuracy':sum(scores)/len(scores) if scores else None,'scored':len(scores),'generation_tps':statistics.median(speeds) if eligible and len(speeds)==len(eligible) else None,'speed_samples':len(speeds),'speed_eligible':len(eligible),'ttft_s':statistics.median(latencies) if eligible and len(latencies)==len(eligible) else None,'observed_visible_chars_per_wall_s':statistics.median([r['observed_visible_chars_per_wall_s'] for r in eligible]) if eligible and all(finite_number(r.get('observed_visible_chars_per_wall_s')) for r in eligible) else None,'runs':len(items)}
+            by_category=collections.defaultdict(list)
+            for run in rs: by_category[run['category']].append(run)
+            categories={category:metrics(by_category[category]) for category in sorted(by_category)}
             optimization_cohort=fingerprint({'cases':cases,'sampling':{k:v for k,v in settings.items() if k not in CONTROLS},'hardware':next(iter(hw)),'backend':rs[0]['runtime']['backend'],'runtime_build_identity':builds[0],'endpoint':ep,'endpoint_url':rs[0].get('endpoint_url'),'model':model,'version':rs[0].get('version','0.2.0'),'measurement_revision':measurement_revision,'scoring_revision':scoring_revision,'identity':next(iter(identities)),'cache_classes':cache_classes,'cache_turns':cache_turns,'cache_fractions':cache_fractions,'qualification':qualification,'protocols':[r.get('protocol') for r in rs]})
             output.append(dict(measurement_revision=measurement_revision,scoring_revision=scoring_revision,qualification=qualification,ranking_eligible=qualified,suite_mode=job.get('mode','legacy'),order_seed=job.get('order_seed'),order_policy=job.get('order_policy','legacy'),optimization_cohort=optimization_cohort,model=model,endpoint=ep,config=config,hardware=next(iter(hw)),cohort=cohort,job=job['id'],settings=settings,**metrics(rs),categories=categories,verification='verified' if qualified else 'observational',runtime=rs[0]['runtime']['applied'],cache_classes=cache_classes,cache_turns=cache_turns,cache_fractions=cache_fractions,model_revision_evidence=rs[0].get('model_revision_evidence',{})))
     return sorted(output,key=lambda r:(r['cohort'],-(r['accuracy'] if r['accuracy'] is not None else -1)))
