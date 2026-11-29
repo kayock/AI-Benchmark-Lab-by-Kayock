@@ -41,4 +41,7 @@ Validate restricted expression syntax even in unreachable branches, reject rebin
 ## Batch 8
 Operator reported batch 7 CI passed. Remove periodic idle job-history scans: startup scans durable queued jobs, subsequent scans follow producer wake signals. Retain bounded event wait for stop-only callers and recheck queued candidates under lock; avoid reloading historical jobs. Add deterministic event/scan-count, signal-during-scan and stale-candidate regressions. CI pending. Historical scan on actual wake and hardware sampling optimization remain open.
 
+## Batch 9
+Operator screenshot confirms batch 8 CI 46214754420 succeeded, preserving existing v0.8.6 assets and tag. Precompute seeded ordering once per trial and validate settings/read endpoint/fingerprint once per target, preserving runtime endpoint-change checks and task order. Forward custom optimization cases to queue creation. Add operation-count and custom optimization regressions. CI pending; timing benchmarks and active worker database optimization remain open.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.

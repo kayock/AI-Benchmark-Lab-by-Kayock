@@ -190,15 +190,22 @@ def _queue(body:dict):
     order_seed=body.get('order_seed')
     if order_seed is not None and (type(order_seed) is not int or not 0<=order_seed<=2**32-1): raise HTTPException(400,'Invalid order_seed')
     tasks=[]
+    trial_count=trials*(3 if mode=='extended' else 1)
+    orders=[ordered_suite(suite,order_seed,trial) for trial in range(trial_count)]
     for t in targets:
-        if not isinstance(t,dict) or not isinstance(t.get('endpoint'),str) or not get('endpoint',t.get('endpoint')) or not isinstance(t.get('model'),str) or not t['model'] or len(t['model'])>512 or not isinstance(t.get('settings',{}),dict): raise HTTPException(400,'Unknown target')
+        if not isinstance(t,dict) or not isinstance(t.get('endpoint'),str) or not isinstance(t.get('model'),str) or not t['model'] or len(t['model'])>512 or not isinstance(t.get('settings',{}),dict): raise HTTPException(400,'Unknown target')
         ep=get('endpoint',t['endpoint'])
+        if not ep: raise HTTPException(400,'Unknown target')
         if ep.get('managed'):
             from .managed import require_owned
             try: require_owned(ep)
             except ValueError as exc: raise HTTPException(409,str(exc))
-        for trial in range(trials*(3 if mode=='extended' else 1)):
-            for case in ordered_suite(suite,order_seed,trial): tasks.append(dict(endpoint=t['endpoint'],model=t['model'],case=case,settings=validate_settings({**settings,**t.get('settings',{})}),trial=trial,endpoint_fingerprint=fingerprint(get('endpoint',t['endpoint']))))
+        # Bind all tasks for this target to one validated endpoint snapshot.
+        validated=validate_settings({**settings,**t.get('settings',{})})
+        endpoint_fingerprint=fingerprint(ep)
+        for trial,order in enumerate(orders):
+            for case in order:
+                tasks.append(dict(endpoint=t['endpoint'],model=t['model'],case=case,settings=dict(validated),trial=trial,endpoint_fingerprint=endpoint_fingerprint))
     if len(tasks)>20000: raise HTTPException(400,'Queue too large')
     jid=str(uuid.uuid4()); job=dict(id=jid,status='queued',tasks=tasks,created=now(),version=VERSION,mode=mode,trials=trials,epoch=0,order_seed=order_seed,order_policy='case-order-v1' if order_seed is not None else 'canonical-v1'); put('job',jid,job); WAKE.set(); return job
 @app.post('/api/optimization')
@@ -215,7 +222,7 @@ def optimization(body:dict):
     # Hold the worker lock until the optimization flag is persisted; no inference can begin unverified.
     with LOCK:
         if get('endpoint',ep['id'])!=ep: raise HTTPException(409,'Endpoint changed; retry optimization')
-        job=queue({'mode':body.get('mode','quick'),'trials':body.get('trials',1),'order_seed':body.get('order_seed'),'targets':[{'endpoint':ep['id'],'model':model,'settings':c} for c in configs]})
+        job=queue({'mode':body.get('mode','quick'),'trials':body.get('trials',1),'order_seed':body.get('order_seed'),'cases':body.get('cases',[]),'targets':[{'endpoint':ep['id'],'model':model,'settings':c} for c in configs]})
         job['optimization']=True; put('job',job['id'],job)
     return job
 @app.get('/api/jobs')
