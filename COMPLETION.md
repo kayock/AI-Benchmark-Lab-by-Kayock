@@ -1,4 +1,4 @@
-# AI Benchmark Lab 0.8.4 — qualification report
+# AI Benchmark Lab 0.8.5 — qualification report
 
 **Engineering preview; not fully hardware-qualified.** GitHub main is authoritative. The version number distinguishes this integrated development release from historical archive 0.7.0. Historical feature adaptations are not a byte-for-byte merge.
 
@@ -58,3 +58,11 @@ Pre-release baseline affdaa6fd5c1eb3b5fe36c651ca607b6e65c2961: https://github.co
 Fourth-audit repairs cover telemetry and completion validation, sampler cancellation, strict pull parsing, task-bound rankings, pre-inference identity and Ollama digests, bounded metadata collection, legacy discovery, cache fractions, observed character throughput, optional CPU and NVIDIA telemetry, runtime build evidence and reproducible ordering. LM Studio-specific changes were expressly excluded. Existing release tags/assets are preserved.
 
 Limitations: no physical GPU or live inference certification; optional driver measurements are incomplete, sampling can miss transients, AMD/Intel equivalent clocks/throttling are unavailable, and observed character throughput is not independent token throughput. Runtime versions and cache fractions may be unknown. API-only seeded ordering does not randomize target order or control other clients, ambient load or thermals. Metadata checkpoints cannot interrupt a blocked read. The previous audit's filesystem, remote-runtime and historical-parity limitations remain applicable. No local installation, credential, context limit or configured inference timeout was changed.
+
+## 0.8.5 fifth-audit qualification
+
+Pre-release development commit 0626d6ce54162fec1914d818a185cf1b9f363323, https://github.com/kayock/AI-Benchmark-Lab-by-Kayock/actions/runs/46206124069 . All eleven jobs successful; 300 backend tests and five Chromium tests. Release commit independently requires full CI and checksum-gated publication.
+
+The finite fifth audit addressed model discovery and metadata, database serialization, managed lifecycle, download publication identity, cache qualification and comparison cohorts, recommendation inputs and repeated-job aggregation, Linux PCI GPU discovery, sampling phase boundaries, residency evidence, scoring, API validation and dashboard controls. Startup/shutdown and packaging scripts were inspected. Earlier release tags and assets remain unchanged. The release uses the existing SQLite schema and retains historical records.
+
+Remaining limitations: physical hardware and live inference have not been qualified; sampling overhead has not been measured and short requests may have no samples. Sampling measures whole-host activity, including scoring, not isolated model resource use. Windows NVIDIA reconciliation remains conservative; older drivers without PCI evidence may omit devices. Network checkpoints do not interrupt blocked socket reads. Local filesystem identity checks do not eliminate races with hostile writers. Legacy nonfinite stored records are not migrated. Unknown runtime builds, external clients, historical parity and live catalog compatibility remain limitations. Job-level aggregation is not pooled raw timing or a confidence interval. No comprehensive security certification is claimed. LM Studio-specific remediation remains excluded. No local machines, credentials, inference context limits or configured inference timeouts were modified.

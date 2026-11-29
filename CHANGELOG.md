@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.5 — fifth-audit reliability
+
+- Bound discovery and metadata collection, reconcile complete local scans, and validate registry JSON.
+- Reject nonfinite new records; strengthen runtime lifecycle and verified shard publication checks.
+- Require quantitative cache evidence, refine hardware identity, validate recommendation inputs, expand CSV evidence, and aggregate comparable repeated jobs.
+- Match Linux NVIDIA devices by PCI identity and isolate inference sampling from setup/postflight.
+- Strengthen residency completion/digest verification and malformed JSON scoring.
+- Harden API inputs, aggregate queue size, endpoint consistency, and browser context approval; expose seeded ordering.
+- Pre-release baseline 0626d6c passed all eleven CI jobs (46206124069), with 300 backend tests and five browser tests. Release commit requires independent qualification.
+- Preserve prior releases, historical records, inference context and timeout settings. Live hardware and backend qualification remain outstanding.
+
 ## 0.8.4 — measurement integrity
 
 - Validate numeric inference telemetry and completion states; join cancelled hardware samplers; parse pull events strictly.
