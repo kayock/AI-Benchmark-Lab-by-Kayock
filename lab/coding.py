@@ -27,6 +27,14 @@ def compile_function(source):
     if fn.name!='solve' or fn.decorator_list or fn.returns or args.posonlyargs or args.kwonlyargs or args.vararg or args.kwarg or args.defaults or args.kw_defaults: raise ValueError('Use a plain solve function')
     if any(type(n) is ast.FunctionDef and n is not fn for n in nodes): raise ValueError('Nested functions forbidden')
     if any(type(n) is ast.arg and n.annotation for n in nodes): raise ValueError('Annotations forbidden')
+    if any((type(n) is ast.arg and n.arg in ('len','range')) or
+           (type(n) is ast.Name and type(n.ctx) is ast.Store and n.id in ('len','range'))
+           for n in nodes): raise ValueError('Built-in names cannot be rebound')
+    for n in nodes:
+        if type(n) is ast.Constant: bounded(n.value)
+        if type(n) is ast.Compare and len(n.ops)!=1: raise ValueError('Chained comparisons unsupported')
+        if type(n) is ast.Assign and (len(n.targets)!=1 or type(n.targets[0]) is not ast.Name): raise ValueError('Only simple assignment supported')
+        if type(n) is ast.For and (type(n.target) is not ast.Name or n.orelse): raise ValueError('Unsupported for loop')
     if any(type(n) is ast.Call and (type(n.func) is not ast.Name or n.func.id not in ('len','range') or n.keywords) for n in nodes): raise ValueError('Only len and range calls are supported')
     return fn
 

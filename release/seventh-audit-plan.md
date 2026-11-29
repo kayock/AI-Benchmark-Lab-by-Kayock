@@ -33,6 +33,9 @@ Provide exact model identity in the real HTTP test fixture's successful response
 Distinguish OpenAI tool-call completion, Ollama stop semantics, ordinary final answers and explicit native LM Studio terminal evidence. Preserve individual tool-call evidence in turn metrics. Correct existing simulated tool responses to supply protocol finish reasons; add completion matrix and aggregation regression cases. CI 46213828477 passed; Ubuntu 3.12 reported 412 passing tests. Full answer-key audit remains open.
 
 ## Batch 6
-Make context identifiers/codes, Python exception class names and chemical symbols case-sensitive; advance scoring revision to exact-identifier-v2. Add independent arithmetic, cache simulation, Python behavior, scheduling, generated math/tool and restricted expression reference oracles. No wrong curated key established in this review; the full generated coding, synthesis and agent answer-key audit remains open. CI pending.
+Make context identifiers/codes, Python exception class names and chemical symbols case-sensitive; advance scoring revision to exact-identifier-v2. Add independent arithmetic, cache simulation, Python behavior, scheduling, generated math/tool and restricted expression reference oracles. No wrong curated key established in this review; the full generated coding, synthesis and agent answer-key audit remains open. CI 46214079612 passed; Ubuntu 3.12 reported 432 passing tests.
+
+## Batch 7
+Validate restricted expression syntax even in unreachable branches, reject rebinding function-interpreter builtins and unsupported static syntax, require ordinary completion in production text-agent scoring, and advance scoring revision to restricted-syntax-v3. Add independent generated coding, synthesis reference, and all twelve agent scenario checks. CI pending. No host code execution is introduced.
 
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.

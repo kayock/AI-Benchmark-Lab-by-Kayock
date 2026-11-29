@@ -2,7 +2,7 @@ import re, statistics, math
 from .core import *
 from .version import VERSION
 MEASUREMENT_REVISION='seventh-v1'
-SCORING_REVISION='exact-identifier-v2'
+SCORING_REVISION='restricted-syntax-v3'
 from .adapters import kind, prepare, after, telemetry, lm_native_infer, unload_owned_lm_instance
 from .suite import CASES_V2, DIFFICULTY
 from .upgrade import hardware_key
@@ -447,7 +447,7 @@ def run_queue(stop_worker=None):
                         if case[0]=='tool_execution': record.update(tool_test(ep,evidence['model'],case,effective_settings,cancelled))
                         elif case[0]=='agent_text':
                             from .agent import run_agent
-                            record.update(run_agent(ep,evidence['model'],case,effective_settings,cancelled,infer,strict_json,aggregate_tool_turns,tool_turn_complete))
+                            record.update(run_agent(ep,evidence['model'],case,effective_settings,cancelled,infer,strict_json,aggregate_tool_turns,lambda turn,settings: final_answer_complete(turn,settings,ep)))
                         else:
                             record.update(infer(ep,evidence['model'],case[1],effective_settings,cancelled)); record['score'],record['scoring']=score(case,record['response'])
                         stop.set()

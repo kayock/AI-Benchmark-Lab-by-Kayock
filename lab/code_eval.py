@@ -13,7 +13,15 @@ def bounded(value):
 def evaluate(source, variables):
     if not isinstance(source,str) or len(source)>512: raise ValueError('Expression too large')
     tree=ast.parse(source.strip(),mode='eval')
-    if sum(1 for _ in ast.walk(tree))>100: raise ValueError('Expression too complex')
+    nodes=list(ast.walk(tree))
+    if len(nodes)>100: raise ValueError('Expression too complex')
+    allowed=(ast.Expression,ast.Constant,ast.Name,ast.Load,ast.BinOp,ast.UnaryOp,
+             ast.Compare,ast.IfExp,ast.USub,ast.UAdd,*BIN,*CMP)
+    if any(type(n) not in allowed for n in nodes): raise ValueError('Unsupported expression operation')
+    for n in nodes:
+        if type(n) is ast.Constant: bounded(n.value)
+        if type(n) is ast.Name and n.id not in variables: raise ValueError('Unknown variable')
+        if type(n) is ast.Compare and len(n.ops)!=1: raise ValueError('Chained comparisons unsupported')
     budget=100
     def visit(n):
         nonlocal budget
