@@ -121,17 +121,18 @@ def nvidia_gpus():
         if len(p) not in (9,10) or not p[1].startswith('GPU-'): continue
         g=dict(index=p[0],id=p[1],name=p[2],total_mib=num(p[3]),free_mib=num(p[4]),used_mib=num(p[5]),utilization=num(p[6]),temperature=num(p[7]),watts=num(p[8]),source='nvidia-smi')
         if len(p)==10 and pci_identity(p[9]) is not None: g['pci_bus_id']=p[9]
+        if any(x['id']==g['id'] for x in result): continue
+        for k in ('total_mib','free_mib','used_mib','watts'):
+            if g[k] is not None and g[k]<0: g[k]=None
+        if g['total_mib'] is not None:
+            for k in ('free_mib','used_mib'):
+                if g[k] is not None and g[k]>g['total_mib']: g[k]=None
+        if g['utilization'] is not None and not 0<=g['utilization']<=100: g['utilization']=None
         result.append(g)
     return result
 
 def hardware():
-    vm=psutil.virtual_memory(); disk=shutil.disk_usage(ROOT); gpus=[]
-    out=command(['nvidia-smi','--query-gpu=index,uuid,name,memory.total,memory.free,memory.used,utilization.gpu,temperature.gpu,power.draw','--format=csv,noheader,nounits'])
-    if out:
-        for line in out.splitlines():
-            p=[x.strip() for x in line.split(',')]
-            if len(p)!=9: continue
-            gpus.append(dict(index=p[0],id=p[1],name=p[2],total_mib=num(p[3]),free_mib=num(p[4]),used_mib=num(p[5]),utilization=num(p[6]),temperature=num(p[7]),watts=num(p[8]),source='nvidia-smi'))
+    vm=psutil.virtual_memory(); disk=shutil.disk_usage(ROOT); gpus=nvidia_gpus()
     nvidia_clock_evidence(gpus)
     if platform.system()=='Linux':
         for p in Path('/sys/class/drm').glob('card[0-9]*'):
@@ -140,7 +141,12 @@ def hardware():
             if not vendor.exists(): continue
             try: v=vendor.read_text().strip()
             except OSError: continue
-            if v=='0x10de' and any(g['source']=='nvidia-smi' for g in gpus): continue
+            if v=='0x10de':
+                nvidia=[g for g in gpus if g['source']=='nvidia-smi']
+                identity=pci_identity(d.resolve().name)
+                if identity is not None and any(pci_identity(g.get('pci_bus_id'))==identity for g in nvidia): continue
+                # Without complete PCI evidence, avoid double-counting an ambiguous adapter.
+                if nvidia and (identity is None or any(pci_identity(g.get('pci_bus_id')) is None for g in nvidia)): continue
             def read(f):
                 try: return int((d/f).read_text())
                 except (OSError,ValueError): return None
@@ -153,7 +159,8 @@ def hardware():
             try:
                 a=json.loads(out)
                 for d in a if isinstance(a,list) else [a]:
-                    if 'NVIDIA' in d['Name'].upper() and gpus: continue
+                    if not isinstance(d,dict) or not isinstance(d.get('Name'),str) or not isinstance(d.get('PNPDeviceID'),str) or not d['PNPDeviceID']: continue
+                    if 'NVIDIA' in d['Name'].upper() and any(g['source']=='nvidia-smi' for g in gpus): continue
                     gpus.append(dict(id=d['PNPDeviceID'],name=d['Name'],total_mib=None,free_mib=None,source='CIM'))
             except (ValueError,KeyError): pass
     cpu=platform.processor()
