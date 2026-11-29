@@ -1,5 +1,17 @@
 @echo off
 cd /d "%~dp0"
+if exist .venv goto existing
 py -3 -m venv .venv
 if errorlevel 1 exit /b 1
 .venv\Scripts\python.exe -m pip install -c constraints.txt -r requirements.txt
+if errorlevel 1 exit /b 1
+.venv\Scripts\python.exe scripts\verify_install.py --record
+exit /b %errorlevel%
+:existing
+if not exist .venv\.lab-install-complete goto unverified
+if not exist .venv\Scripts\python.exe goto unverified
+.venv\Scripts\python.exe scripts\verify_install.py
+exit /b %errorlevel%
+:unverified
+echo Existing unverified .venv retained. Use a new application directory. 1>&2
+exit /b 1

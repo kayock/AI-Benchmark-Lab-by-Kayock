@@ -116,4 +116,7 @@ CI 46229157411 passed the browser correction. Coalesce simultaneous stored catal
 ## Batch 33
 CI 46229322673 passed batch 32. Extract existing dashboard CSS and JavaScript verbatim into separate source assets, serve only the two explicit asset paths through the existing local guard, and revalidate browser cache after updates. Existing package allowlist already includes CSS/JS. Extend actual installer/archive smoke to fetch and compare asset bytes and add an isolated API regression for content types, local guard and unknown assets. No intended UI behavior change. Inline event attributes remain for compatibility; deeper modularization remains open. CI pending.
 
+## Batch 34
+CI 46229542054 passed the asset separation. Installation scripts now refuse to overwrite existing unverified environments and verify marked environments without changing packages. Fresh installs run pip check and import checks before writing an atomic completion marker recording interpreter, input hashes and direct package versions. Document fresh-directory retry and upgrade policy; no dependency versions changed. Existing legacy environments are intentionally not adopted automatically. Full transitive hash locking, vulnerability assessment and failure injection remain open. CI pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.
