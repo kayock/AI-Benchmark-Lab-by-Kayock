@@ -67,6 +67,7 @@ jobs:
           cd /tmp/lab-package-check/AI-Benchmark-Lab-$(cat "$GITHUB_WORKSPACE/VERSION")
           sh install.sh
           python scripts/installer_smoke.py
+          python scripts/audit_dependencies.py .venv/.lab-install-complete
       - uses: actions/upload-artifact@v4
         with:
           name: AI-Benchmark-Lab-source
