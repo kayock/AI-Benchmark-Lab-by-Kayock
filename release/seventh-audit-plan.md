@@ -161,4 +161,7 @@ CI 46235401412 passed export cancellation fixture correction. Add a synthetic re
 ## Batch 48
 CI 46235621129 passed all twelve jobs and exact reporting parity. Preserve complete trial JSON from job 141260876709 in committed source and package allowlist; document observed memory reductions and execution-time tradeoff in COMPLETION.md. These results are synthetic Python allocation measurements only. Continue remaining source review and separate streaming performance measurement. CI pending.
 
+## Batch 49
+CI 46236174497 passed batch 48. Add synthetic streaming and cancellation microbenchmarks to the required performance job. Compare the current byte-read fallback with chunked parsing on 2,000 identical events; require exact event parity. Compare 5,000 isolated SQLite job-status probes with in-memory event checks. Record three alternating trials and payload identity. This is not a historical executable comparison, transport throughput test, or live inference measurement. CI pending.
+
 Report verified outcomes only. Do not mark an entire phase complete merely because a subset of its checks passed.

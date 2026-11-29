@@ -33,10 +33,15 @@ jobs:
       - name: Compare historical reporting implementations
         timeout-minutes: 5
         run: python scripts/benchmark_reporting.py reporting-performance.json
+      - name: Measure synthetic streaming and cancellation overhead
+        timeout-minutes: 5
+        run: python scripts/benchmark_streaming.py streaming-performance.json
       - uses: actions/upload-artifact@v4
         with:
           name: reporting-performance
-          path: reporting-performance.json
+          path: |
+            reporting-performance.json
+            streaming-performance.json
           if-no-files-found: error
   browser:
     runs-on: ubuntu-latest
